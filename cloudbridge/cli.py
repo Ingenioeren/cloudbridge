@@ -1,4 +1,4 @@
-"""Command-line interface for CloudBridge (Universal Any-to-Any Cloud Drive Migration)."""
+"""Command-line interface and built-in Web App launcher for CloudBridge."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import logging
 import signal
 import sys
+import threading
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -14,11 +15,13 @@ import click
 
 from . import __version__
 from .auth import AuthError, OAuthManager
+from .autostart import AutoStartManager
 from .config import Config, SUPPORTED_PROVIDERS, render_config_template
 from .dashboard import DashboardServer
 from .engine import TransferEngine, format_bytes
 from .providers import OAUTH_PROVIDERS, create_provider, list_providers
 from .providers.base import ProviderError
+from .service_manager import ServiceController
 from .state import StateStore
 
 
@@ -39,16 +42,231 @@ def _load_config(config_path: str) -> Config:
     return cfg
 
 
-@click.group()
+def _launch_ui(config_path: str, host: Optional[str], port: Optional[int], no_browser: bool, auto_start: bool) -> None:
+    controller = ServiceController(config_path)
+    if host:
+        controller.config.dashboard_host = host
+    if port:
+        controller.config.dashboard_port = port
+
+    server = DashboardServer(controller=controller)
+    url = server.start()
+    click.echo(f"CloudBridge Control Center running at: {url}")
+    click.echo("Configure providers, connect accounts, manage background startup, and monitor transfers in your browser.")
+    click.echo("Press Ctrl+C to stop cleanly.\n")
+
+    if auto_start:
+        try:
+            controller.start_transfer()
+            click.echo("Auto-started resumable migration in background.")
+        except Exception as exc:
+            click.echo(f"Auto-start skipped: {exc}", err=True)
+
+    if not no_browser:
+        webbrowser.open(url)
+
+    stop_event = threading.Event()
+
+    def _handle_sig(_signum: int, _frame: object) -> None:
+        click.echo("\nShutting down CloudBridge cleanly (saving active chunk offsets)...")
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, _handle_sig)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _handle_sig)
+
+    try:
+        while not stop_event.is_set():
+            stop_event.wait(timeout=0.5)
+    finally:
+        server.stop()
+        controller.shutdown()
+
+
+@click.group(invoke_without_command=True)
 @click.version_option(__version__)
 @click.option("-c", "--config", "config_path", default="config.yaml", show_default=True, help="Path to config.yaml")
 @click.option("-v", "--verbose", is_flag=True, help="Enable debug logging")
 @click.pass_context
 def cli(ctx: click.Context, config_path: str, verbose: bool) -> None:
-    """CloudBridge — Universal, resumable, zero-disk-footprint cloud drive migration service."""
+    """CloudBridge — Universal, resumable, zero-disk-footprint cloud drive migration service.
+
+    Run with no subcommand (`python -m cloudbridge`) to launch the full Web Control Center.
+    """
     _setup_logging(verbose)
     ctx.ensure_object(dict)
     ctx.obj["config_path"] = config_path
+    if ctx.invoked_subcommand is None:
+        _launch_ui(config_path, host=None, port=None, no_browser=False, auto_start=False)
+
+
+@cli.command()
+@click.option("--host", default=None, help="Bind host (default from config: 127.0.0.1)")
+@click.option("--port", type=int, default=None, help="Bind port (default from config: 8765)")
+@click.option("--no-browser", is_flag=True, help="Do not open the browser automatically")
+@click.option("--auto-start", is_flag=True, help="Automatically resume/start the migration on launch")
+@click.pass_context
+def ui(ctx: click.Context, host: Optional[str], port: Optional[int], no_browser: bool, auto_start: bool) -> None:
+    """Launch the built-in Web Control Center (setup, OAuth, settings, service & live monitor)."""
+    _launch_ui(ctx.obj["config_path"], host=host, port=port, no_browser=no_browser, auto_start=auto_start)
+
+
+@cli.command()
+@click.pass_context
+def setup(ctx: click.Context) -> None:
+    """Interactive terminal setup wizard (alternative to the Web UI Setup tab)."""
+    cfg_path = Path(ctx.obj["config_path"])
+    controller = ServiceController(cfg_path)
+    try:
+        click.echo("=== CloudBridge Interactive Setup ===\n")
+        src_prov = click.prompt(
+            "Source provider",
+            type=click.Choice(SUPPORTED_PROVIDERS, case_sensitive=False),
+            default=controller.config.source.provider,
+        ).lower()
+        src_path = click.prompt("Source subfolder (leave empty for entire drive)", default=controller.config.source.path)
+
+        dst_prov = click.prompt(
+            "Destination provider",
+            type=click.Choice(SUPPORTED_PROVIDERS, case_sensitive=False),
+            default=controller.config.destination.provider,
+        ).lower()
+        dst_path = click.prompt(
+            "Destination root folder/prefix (leave empty for root)", default=controller.config.destination.path
+        )
+
+        prov_updates: dict[str, dict[str, str]] = {}
+        for pkey in dict.fromkeys([src_prov, dst_prov]):
+            click.echo(f"\n--- Configure {pkey} ---")
+            cur = controller.config.provider_config(pkey)
+            if pkey == "onedrive":
+                cid = click.prompt("OneDrive Application (client) ID", default=cur.get("client_id", ""))
+                tenant = click.prompt("OneDrive Tenant", default=cur.get("tenant", "common"))
+                prov_updates[pkey] = {"client_id": cid, "tenant": tenant}
+            elif pkey == "gdrive":
+                cred_file = click.prompt(
+                    "Path to Google credentials.json (or leave empty to enter ID/secret manually)",
+                    default=cur.get("credentials_file", "credentials.json"),
+                )
+                p = Path(cred_file)
+                if cred_file and p.exists():
+                    controller.import_google_credentials_json(p.read_text(encoding="utf-8"))
+                    click.echo("Imported Google credentials.json!")
+                else:
+                    cid = click.prompt("Google Client ID", default=cur.get("client_id", ""))
+                    csec = click.prompt("Google Client Secret", default="", hide_input=True)
+                    prov_updates[pkey] = {"client_id": cid, "client_secret": csec}
+            elif pkey == "dropbox":
+                key = click.prompt("Dropbox App Key", default=cur.get("app_key", ""))
+                sec = click.prompt("Dropbox App Secret (optional)", default="", hide_input=True)
+                prov_updates[pkey] = {"app_key": key, "app_secret": sec}
+            elif pkey == "box":
+                cid = click.prompt("Box Client ID", default=cur.get("client_id", ""))
+                csec = click.prompt("Box Client Secret", default="", hide_input=True)
+                prov_updates[pkey] = {"client_id": cid, "client_secret": csec}
+            elif pkey == "s3":
+                ep = click.prompt("S3 Endpoint URL (blank for AWS S3)", default=cur.get("endpoint_url", ""))
+                reg = click.prompt("S3 Region", default=cur.get("region", "us-east-1"))
+                bkt = click.prompt("S3 Bucket", default=cur.get("bucket", ""))
+                ak = click.prompt("S3 Access Key ID", default=cur.get("access_key_id", ""))
+                sk = click.prompt("S3 Secret Access Key", default="", hide_input=True)
+                prov_updates[pkey] = {
+                    "endpoint_url": ep,
+                    "region": reg,
+                    "bucket": bkt,
+                    "access_key_id": ak,
+                    "secret_access_key": sk,
+                }
+            elif pkey == "webdav":
+                url = click.prompt("WebDAV Base URL", default=cur.get("base_url", ""))
+                user = click.prompt("WebDAV Username", default=cur.get("username", ""))
+                pw = click.prompt("WebDAV Password / App Password", default="", hide_input=True)
+                prov_updates[pkey] = {"base_url": url, "username": user, "password": pw}
+            elif pkey == "local":
+                bp = click.prompt("Local / External / NAS Base Path", default=cur.get("base_path", ""))
+                prov_updates[pkey] = {"base_path": bp}
+
+        controller.update_config(
+            {
+                "source": {"provider": src_prov, "path": src_path},
+                "destination": {"provider": dst_prov, "path": dst_path},
+                "providers": prov_updates,
+            }
+        )
+        click.echo(f"\nSaved configuration to {cfg_path.resolve()}!")
+        click.echo("Next: launch the Web Control Center (`python -m cloudbridge`) or run `auth` + `run`.")
+    finally:
+        controller.shutdown()
+
+
+@cli.group()
+def service() -> None:
+    """Install, start, stop, or remove the background auto-start service (Windows)."""
+
+
+@service.command("status")
+@click.pass_context
+def service_status(ctx: click.Context) -> None:
+    """Show whether the background auto-start service is installed and running."""
+    mgr = AutoStartManager(ctx.obj["config_path"])
+    st = mgr.status()
+    click.echo(f"Platform:  {st['platform']}")
+    click.echo(f"Task Name: {st['task_name']}")
+    click.echo(f"Installed: {st['installed']} ({st['state']})")
+    click.echo(st["message"])
+
+
+@service.command("install")
+@click.option("--no-auto-start", is_flag=True, help="Launch web UI at login without immediately starting transfers")
+@click.pass_context
+def service_install(ctx: click.Context, no_auto_start: bool) -> None:
+    """Install CloudBridge as a background auto-start service at login (no admin required)."""
+    mgr = AutoStartManager(ctx.obj["config_path"])
+    try:
+        st = mgr.install(auto_start_transfer=not no_auto_start)
+        click.echo(st["message"])
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
+
+
+@service.command("start")
+@click.pass_context
+def service_start(ctx: click.Context) -> None:
+    """Start the installed background service now."""
+    mgr = AutoStartManager(ctx.obj["config_path"])
+    try:
+        st = mgr.start()
+        click.echo(st["message"])
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
+
+
+@service.command("stop")
+@click.pass_context
+def service_stop(ctx: click.Context) -> None:
+    """Stop the running background service."""
+    mgr = AutoStartManager(ctx.obj["config_path"])
+    try:
+        st = mgr.stop()
+        click.echo(st["message"])
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
+
+
+@service.command("uninstall")
+@click.pass_context
+def service_uninstall(ctx: click.Context) -> None:
+    """Remove the background auto-start service (preserves local database & settings)."""
+    mgr = AutoStartManager(ctx.obj["config_path"])
+    try:
+        st = mgr.uninstall()
+        click.echo(st["message"])
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
 
 
 @cli.command()
@@ -90,15 +308,7 @@ def init(ctx: click.Context, source: str, dest: str, force: bool) -> None:
 
     cfg = _load_config(str(cfg_path))
     click.echo(f"Data directory ready: {Path(cfg.data_dir).resolve()}")
-    click.echo("\nNext steps:")
-    click.echo(f"  1. Fill in credentials for '{source}' and '{dest}' in config.yaml (see README.md).")
-    if source in OAUTH_PROVIDERS:
-        click.echo(f"  2. Run: python -m cloudbridge auth {source}")
-    if dest in OAUTH_PROVIDERS and dest != source:
-        click.echo(f"  3. Run: python -m cloudbridge auth {dest}")
-    click.echo("  4. Run: python -m cloudbridge check     (verify both connections)")
-    click.echo("  5. Run: python -m cloudbridge scan      (preview total files & GB)")
-    click.echo("  6. Run: python -m cloudbridge run --open-dashboard")
+    click.echo("\nTip: Run `python -m cloudbridge` to configure accounts, test connections, and start migrating visually!")
 
 
 @cli.command()

@@ -18,9 +18,10 @@ import httpx
 
 from cloudbridge.auth import OAuthManager, TokenStore
 from cloudbridge.config import Config, EndpointConfig
-from cloudbridge.dashboard import create_dashboard_app
+from cloudbridge.dashboard import create_dashboard_app, create_service_app
 from cloudbridge.engine import TransferEngine
 from cloudbridge.providers import create_provider, list_providers
+from cloudbridge.service_manager import ServiceController
 from cloudbridge.state import StateStore
 
 
@@ -698,6 +699,84 @@ class UniversalCloudBridgeTests(unittest.TestCase):
                 state.close()
 
         asyncio.run(_run())
+
+    def test_service_controller_web_config_google_json_and_live_run(self) -> None:
+        cfg_path = self.root / "config.yaml"
+        src_dir = self.root / "ui_local_drive"
+        (src_dir / "SourceSub" / "Album").mkdir(parents=True)
+        sample = b"CloudBridge self-configured live transfer test!" * 100
+        (src_dir / "SourceSub" / "Album" / "photo.dat").write_bytes(sample)
+
+        controller = ServiceController(cfg_path)
+        self.addCleanup(controller.shutdown)
+        app = create_service_app(controller)
+        tc = app.test_client()
+
+        # 1. Control center HTML loads
+        home = tc.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"Setup &amp; Accounts", home.data)
+
+        # 2. Import Google credentials.json via API and ensure secret is masked on GET
+        fake_google_json = json.dumps(
+            {"installed": {"client_id": "123.apps.googleusercontent.com", "client_secret": "SUPER_SECRET_XYZ"}}
+        )
+        r_imp = tc.post("/api/config/google-credentials", json={"json_text": fake_google_json})
+        self.assertEqual(r_imp.status_code, 200)
+        imp_data = r_imp.get_json()
+        self.assertEqual(imp_data["providers"]["gdrive"]["client_id"], "123.apps.googleusercontent.com")
+        self.assertTrue(imp_data["providers"]["gdrive"]["has_client_secret"])
+        self.assertEqual(imp_data["providers"]["gdrive"]["client_secret"], "")  # masked!
+
+        # 3. Configure route & performance settings via /api/config (preserving masked secret!)
+        r_cfg = tc.post(
+            "/api/config",
+            json={
+                "source": {"provider": "local", "path": "SourceSub"},
+                "destination": {"provider": "local", "path": "DestSub"},
+                "providers": {
+                    "local": {"base_path": str(src_dir)},
+                    "gdrive": {"client_id": "123.apps.googleusercontent.com", "client_secret": ""},
+                },
+                "chunk_size_mb": 4,
+                "concurrency": 2,
+                "max_bandwidth_mbps": 0,
+                "daily_upload_limit_gb": 0,
+            },
+        )
+        self.assertEqual(r_cfg.status_code, 200)
+        # Verify secret was preserved on disk despite blank UI field
+        reloaded = Config.load(cfg_path)
+        self.assertEqual(reloaded.providers["gdrive"]["client_secret"], "SUPER_SECRET_XYZ")
+        self.assertEqual(reloaded.chunk_size_mb, 4)
+
+        # 4. Verify connection check via API
+        r_chk = tc.post("/api/check")
+        self.assertEqual(r_chk.status_code, 200)
+        chk = r_chk.get_json()
+        self.assertTrue(chk["source"]["ok"])
+        self.assertTrue(chk["destination"]["ok"])
+
+        # 5. Trigger live migration through /api/start and wait for completion via /api/status
+        r_start = tc.post("/api/start")
+        self.assertEqual(r_start.status_code, 200)
+
+        deadline = time.time() + 10.0
+        final_status = None
+        while time.time() < deadline:
+            st = tc.get("/api/status").get_json()
+            if not st["busy"] and st["summary"]["counts"]["completed"] == 1:
+                final_status = st
+                break
+            time.sleep(0.1)
+
+        self.assertIsNotNone(final_status, "Transfer did not finish in time via ServiceController")
+        self.assertEqual((src_dir / "DestSub" / "Album" / "photo.dat").read_bytes(), sample)
+
+        # 6. Background service status endpoint responds cleanly
+        r_svc = tc.get("/api/service/status")
+        self.assertEqual(r_svc.status_code, 200)
+        self.assertIn("installed", r_svc.get_json())
 
 
 if __name__ == "__main__":
