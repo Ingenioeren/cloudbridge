@@ -1,6 +1,6 @@
 # CloudBridge — Universal Cloud Drive Migration Service
 
-A resilient, **zero-disk-footprint**, resumable **any-to-any** cloud storage migration app & background service built for moving large libraries (**400 GB+**) between cloud providers without downloading the drive to disk.
+A resilient, **zero-disk-footprint**, resumable **any-to-any** cloud storage migration app & background service built for moving large libraries between cloud providers without downloading the drive to disk.
 
 Everything — provider selection, API credentials, Google `credentials.json` upload, OAuth sign-in, connection checks, bandwidth/quota tuning, scanning, pausing/resuming, and Windows background auto-start — is configurable directly inside the built-in **Web Control Center** (or interactive CLI).
 
