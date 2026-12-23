@@ -40,9 +40,9 @@ class RcloneBridgeProvider(StorageProvider):
     """
 
     provider_type = "rclone"
-    display_name = "rclone Universal (70+ Hosters)"
+    display_name = "CloudBridge Extended (70+ Hosters)"
     auth_mode = "credentials"
-    description = "Connect any of 70+ rclone cloud drives (Koofr, Yandex, Filen, Storj, Seafile, GCS, Azure, SFTP...)"
+    description = "Connect any of 70+ extra cloud drives (Koofr, Yandex, Filen, Storj, Seafile, GCS, Azure, SFTP...)"
     rclone_backend: str = ""  # Subclasses override (e.g. 'protondrive', 'jottacloud', 'mega', 'iclouddrive')
 
     chunk_alignment = 1024 * 1024
@@ -405,7 +405,7 @@ class MegaProvider(RcloneBridgeProvider):
     provider_type = "mega"
     display_name = "MEGA (E2EE)"
     auth_mode = "credentials"
-    description = "MEGA encrypted cloud drive (zero-disk streaming via rclone E2EE bridge)"
+    description = "MEGA encrypted cloud drive (zero-disk CloudBridge Sync Engine)"
     rclone_backend = "mega"
 
     def _extract_rclone_params(self) -> Dict[str, str]:
@@ -425,7 +425,7 @@ class ICloudDriveProvider(RcloneBridgeProvider):
     provider_type = "icloud"
     display_name = "Apple iCloud Drive"
     auth_mode = "credentials"
-    description = "Apple iCloud Drive (via rclone bridge — Apple ID, password & trust token)"
+    description = "Apple iCloud Drive (Apple ID, password & trust token — zero-disk CloudBridge Sync Engine)"
     rclone_backend = "iclouddrive"
 
     def _extract_rclone_params(self) -> Dict[str, str]:

@@ -99,7 +99,7 @@ class RcloneRuntime:
                 "path": None,
                 "version": None,
                 "managed": False,
-                "message": "rclone bridge engine not installed yet. Click 'Install Engine' for Proton Drive, Jottacloud, MEGA & iCloud.",
+                "message": "CloudBridge Sync Engine not installed yet. Click 'Install CloudBridge Sync Engine' for 1-Click Sign-In, Proton Drive, Jottacloud, MEGA & iCloud.",
             }
         version = None
         try:
@@ -116,7 +116,7 @@ class RcloneRuntime:
             "path": str(binary),
             "version": version,
             "managed": binary.parent == self.bin_dir,
-            "message": f"Ready ({version or binary.name})",
+            "message": "CloudBridge Sync Engine is installed and ready.",
         }
 
     def install(self) -> Dict[str, Any]:

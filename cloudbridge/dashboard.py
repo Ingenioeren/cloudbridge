@@ -499,7 +499,7 @@ WEB_UI_HTML = """<!DOCTYPE html>
       <div class="row-between">
         <div>
           <h2 style="margin:0;">Step 1 — Pick Your Source &amp; Destination</h2>
-          <div class="hint">Choose a quick preset or mix any of the 13 built-in cloud providers (plus 70+ via rclone).</div>
+          <div class="hint">Choose a quick preset or mix any of the 13 built-in cloud providers (plus 70+ extended CloudBridge hosters).</div>
         </div>
         <div class="actions">
           <button class="primary" onclick="openWizard()">✦ Guided Connection Wizard</button>
@@ -588,12 +588,12 @@ WEB_UI_HTML = """<!DOCTYPE html>
 
         <div class="card">
           <div class="row-between">
-            <h2 style="margin:0;">Encrypted Bridge Engine (rclone)</h2>
+            <h2 style="margin:0;">CloudBridge Sync Engine</h2>
             <span id="rcBadge" class="badge"><span class="dot"></span><span id="rcText">checking</span></span>
           </div>
-          <p class="muted" id="rcMsg" style="margin-top:0; font-size:0.86rem;">Used only for Proton Drive, Jottacloud, MEGA, iCloud &amp; 70+ extra hosters.</p>
+          <p class="muted" id="rcMsg" style="margin-top:0; font-size:0.86rem;">Used for 1-Click Sign-In, Proton Drive, Jottacloud, MEGA, iCloud &amp; 70+ extended hosters.</p>
           <div class="actions" style="margin-top:12px;">
-            <button class="primary sm" id="rcInstallBtn" onclick="installRclone(this)">Download &amp; Install Engine</button>
+            <button class="primary sm" id="rcInstallBtn" onclick="installRclone(this)">Install CloudBridge Sync Engine</button>
           </div>
         </div>
       </div>
@@ -769,14 +769,14 @@ const PROVIDER_HELP = {
     <li>Add Redirect URI <code>http://127.0.0.1:53682/callback</code>, select US or EU region, paste Client ID &amp; Secret, and click <strong>Connect pCloud</strong>.</li>
   </ol></details>`,
   mega: `<details class="help-box"><summary>How MEGA (E2EE) works in CloudBridge</summary><ol>
-    <li>Enter your MEGA account email and password. (Note: MEGA 2FA accounts are not supported by the rclone MEGA backend.)</li>
+    <li>Enter your MEGA account email and password. (Note: MEGA 2FA accounts are currently not supported.)</li>
   </ol></details>`,
   icloud: `<details class="help-box"><summary>How Apple iCloud Drive works in CloudBridge</summary><ol>
     <li>Enter your Apple ID and password (and trust token if 2FA is enabled).</li>
   </ol></details>`,
-  rclone: `<details class="help-box"><summary>Connect ANY of 70+ Cloud Hosters via rclone</summary><ol>
+  rclone: `<details class="help-box"><summary>Connect ANY of 70+ Cloud Hosters in CloudBridge</summary><ol>
     <li>Supports Koofr, Yandex Disk, Filen, Storj, Seafile, Azure Blob, GCS, Oracle Cloud, HiDrive, 1fichier, FTP/SFTP, and more.</li>
-    <li>Enter an existing rclone <strong>Remote Name</strong> OR a <strong>Backend Type</strong> (e.g. <code>koofr</code>, <code>yandex</code>) + <code>key=value</code> options.</li>
+    <li>Enter a saved <strong>Remote Name</strong> OR a <strong>Backend Type</strong> (e.g. <code>koofr</code>, <code>yandex</code>) + <code>key=value</code> options.</li>
   </ol></details>`,
   box: `<details class="help-box"><summary>How to get Box OAuth credentials (2 min)</summary><ol>
     <li>Open <a href="https://app.box.com/developers/console" target="_blank">Box Developer Console</a> → Create New App → Custom App → User Authentication (OAuth 2.0).</li>
@@ -887,9 +887,9 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
       <input type="password" data-prov="icloud" data-field="trust_token" value="" placeholder="Optional" />`;
   } else if (pkey === 'rclone') {
     const remotes = (LAST_STATUS?.rclone?.user_remotes || CONFIG?.rclone?.user_remotes || []);
-    const remHint = remotes.length ? `Detected remotes: ${remotes.join(', ')}` : 'Leave blank to configure by Backend Type + Options below';
+    const remHint = remotes.length ? `Detected saved remotes: ${remotes.join(', ')}` : 'Leave blank to configure by Backend Type + Options below';
     fieldsHtml = `
-      <label>Existing rclone Remote Name (optional)</label>
+      <label>Saved Remote Name (optional)</label>
       <input type="text" data-prov="rclone" data-field="remote_name" value="${esc(p.remote_name || '')}" placeholder="e.g. my_koofr" />
       <div class="hint">${esc(remHint)}</div>
       <label>OR Backend Type (70+ supported: koofr, yandex, filen, storj, sftp, seafile...)</label>
@@ -932,11 +932,11 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
   if (meta.uses_rclone) {
     const rc = LAST_STATUS?.rclone || CONFIG?.rclone || { installed: false };
     rcloneBanner = rc.installed
-      ? `<div class="hint ok-text" style="margin-top:8px;">✓ Encrypted bridge engine ready (${esc(rc.version || 'rclone')})</div>`
+      ? `<div class="hint ok-text" style="margin-top:8px;">✓ CloudBridge Sync Engine ready</div>`
       : `<div class="auth-box" style="margin-top:10px;">
-           <div><strong>One-Time Bridge Engine Required</strong></div>
-           <div class="hint" style="margin-bottom:8px;">${esc(meta.name)} uses the open-source rclone protocol engine for zero-disk encrypted streaming.</div>
-           <button class="primary sm" onclick="installRclone(this)">Download &amp; Install Engine Automatically</button>
+           <div><strong>One-Time CloudBridge Sync Engine Setup</strong></div>
+           <div class="hint" style="margin-bottom:8px;">${esc(meta.name)} uses the CloudBridge Sync Engine for zero-disk encrypted streaming.</div>
+           <button class="primary sm" onclick="installRclone(this)">Install CloudBridge Sync Engine</button>
          </div>`;
   }
 
@@ -1112,15 +1112,15 @@ async function svcAction(url) {
 }
 
 async function installRclone(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Downloading official rclone (~20 MB)...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Installing CloudBridge Sync Engine (~20 MB)...'; }
   try {
     const r = await fetch('/api/rclone/install', { method: 'POST' });
     const d = await r.json();
     if (!r.ok || d.error) {
-      toast(d.error || 'Failed to install rclone engine', true);
+      toast(d.error || 'Failed to install CloudBridge Sync Engine', true);
       if (btn) { btn.disabled = false; btn.textContent = 'Retry Install Engine'; }
     } else {
-      toast('Bridge engine installed: ' + (d.version || 'ready') + '!');
+      toast('CloudBridge Sync Engine installed and ready!');
       await loadConfig();
       await refreshStatus();
     }
@@ -1386,7 +1386,7 @@ function getProviderWizardSteps(pkey, roleKey) {
       `Click <strong>1-Click Sign In to Dropbox</strong> below — log in in your browser and click <strong>Allow</strong>.`
     ],
     protondrive: [
-      `If prompted below, click <strong>Download &amp; Install Engine</strong> once — this installs the open-source rclone OpenPGP/SRP engine locally so Proton Drive stays end-to-end encrypted with zero temp disk.`,
+      `If prompted below, click <strong>Install CloudBridge Sync Engine</strong> once — this installs the local encrypted streaming engine so Proton Drive stays end-to-end encrypted with zero temp disk.`,
       `Enter your <strong>Proton email</strong> and <strong>password</strong> below. If your Proton account uses 2FA, enter your current 6-digit authenticator code (and Mailbox Password only if you have a two-password account).`,
       `Click <strong>Save &amp; Verify Connection</strong> to confirm CloudBridge can access your encrypted Proton Drive.`
     ],
@@ -1424,8 +1424,8 @@ function getProviderWizardSteps(pkey, roleKey) {
       `Paste the folder path below and click <strong>Save &amp; Verify Connection</strong>.`
     ],
     rclone: [
-      `If prompted below, click <strong>Download &amp; Install Engine</strong> once.`,
-      `Enter an existing rclone <strong>Remote Name</strong> OR enter any of 70+ rclone <strong>Backend Types</strong> (e.g. ${copyChip('koofr')}, ${copyChip('yandex')}, ${copyChip('filen')}, ${copyChip('storj')}, ${copyChip('sftp')}) plus <code>key=value</code> options, then click <strong>Save &amp; Verify Connection</strong>.`
+      `If prompted below, click <strong>Install CloudBridge Sync Engine</strong> once.`,
+      `Enter a saved <strong>Remote Name</strong> OR enter any of 70+ supported <strong>Backend Types</strong> (e.g. ${copyChip('koofr')}, ${copyChip('yandex')}, ${copyChip('filen')}, ${copyChip('storj')}, ${copyChip('sftp')}) plus <code>key=value</code> options, then click <strong>Save &amp; Verify Connection</strong>.`
     ]
   };
   return map[pkey] || ['Fill in the credentials below and click Save &amp; Verify Connection.'];
@@ -1593,7 +1593,7 @@ function renderWizardProviderFields(pkey) {
   }
   return `
     <div class="grid-2">
-      <div><label>Existing rclone Remote Name</label><input type="text" data-wiz-prov="rclone" data-wiz-field="remote_name" value="${esc(p.remote_name || '')}" placeholder="e.g. my_koofr" /></div>
+      <div><label>Saved Remote Name</label><input type="text" data-wiz-prov="rclone" data-wiz-field="remote_name" value="${esc(p.remote_name || '')}" placeholder="e.g. my_koofr" /></div>
       <div><label>OR Backend Type</label><input type="text" data-wiz-prov="rclone" data-wiz-field="backend_type" value="${esc(p.backend_type || '')}" placeholder="e.g. koofr, yandex, sftp" /></div>
     </div>
     <label>Backend Options (key=value per line)</label>
@@ -1658,12 +1658,12 @@ function renderWizard() {
     const rcHtml = meta.uses_rclone && !rc.installed
       ? `<div class="auth-box" style="margin-bottom:12px;">
            <div class="row-between" style="margin-bottom:4px;">
-             <strong>Required One-Time Bridge Engine</strong>
-             <button class="primary sm" onclick="wizInstallRclone(this)">Download &amp; Install Engine (~20 MB)</button>
+             <strong>One-Time CloudBridge Sync Engine Setup</strong>
+             <button class="primary sm" onclick="wizInstallRclone(this)">Install CloudBridge Sync Engine (~20 MB)</button>
            </div>
-           <div class="hint" style="margin:0;">Downloads the official open-source rclone engine into CloudBridge's local folder so ${esc(meta.name)} can stream encrypted files with zero disk buffering.</div>
+           <div class="hint" style="margin:0;">Installs CloudBridge's local encrypted streaming engine so ${esc(meta.name)} streams with zero temp disk usage.</div>
          </div>`
-      : (meta.uses_rclone ? `<div class="hint ok-text" style="margin-bottom:8px;">✓ Encrypted bridge engine installed (${esc(rc.version || 'ready')})</div>` : '');
+      : (meta.uses_rclone ? `<div class="hint ok-text" style="margin-bottom:8px;">✓ CloudBridge Sync Engine ready</div>` : '');
 
     body.innerHTML = `
       <div class="wiz-guide-list">

@@ -170,12 +170,12 @@ class ServiceController:
         return dict(st)
 
     def install_rclone_engine(self) -> Dict[str, Any]:
-        self.state.add_event("INFO", "Downloading and installing official rclone bridge engine...")
+        self.state.add_event("INFO", "Installing CloudBridge Sync Engine...")
         st = self.rclone_runtime.install()
         st["user_remotes"] = self.rclone_runtime.list_user_remotes()
         self._rclone_status_cache = st
         self._rclone_status_at = time.time()
-        self.state.add_event("INFO", f"Installed rclone bridge engine: {st.get('version') or st.get('path')}")
+        self.state.add_event("INFO", "CloudBridge Sync Engine installed and ready.")
         return dict(st)
 
     def _provider_readiness(self, pkey: str, mgr: OAuthManager) -> Dict[str, Any]:
