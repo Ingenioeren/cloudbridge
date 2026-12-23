@@ -14,11 +14,30 @@ DEFAULT_TASK_NAME = "CloudBridge-MigrationService"
 
 
 def _run_ps(script: str, timeout: int = 20) -> subprocess.CompletedProcess[str]:
+    kwargs: Dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "timeout": timeout,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0  # SW_HIDE
+        kwargs["startupinfo"] = si
     return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        **kwargs,
     )
 
 
@@ -37,7 +56,8 @@ class AutoStartManager:
         return platform.system().lower() == "windows"
 
     def status(self, *, force_refresh: bool = False) -> Dict[str, Any]:
-        if not force_refresh and self._cached_status is not None and (time.time() - self._cached_at) < 15.0:
+        # Cache indefinitely until force_refresh=True (install/start/stop/uninstall) so /api/status never spawns PowerShell repeatedly
+        if not force_refresh and self._cached_status is not None:
             return dict(self._cached_status)
 
         if not self.supported:

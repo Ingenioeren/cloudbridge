@@ -2000,7 +2000,7 @@ def create_service_app(controller: ServiceController) -> Flask:
 
     @app.get("/api/service/status")
     def api_service_status():
-        return jsonify(controller.autostart.status())
+        return jsonify(controller.autostart.status(force_refresh=True))
 
     @app.get("/api/rclone/status")
     def api_rclone_status():
