@@ -1,0 +1,66 @@
+"""Provider registry and factory for all supported cloud/local drive hosters."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Type
+
+import httpx
+
+from ..auth import OAuthManager
+from ..config import Config
+from ..state import StateStore
+from .base import StorageProvider
+from .box import BoxProvider
+from .dropbox import DropboxProvider
+from .gdrive import GDriveProvider
+from .local import LocalProvider
+from .onedrive import OneDriveProvider
+from .s3 import S3Provider
+from .webdav import WebDAVProvider
+
+PROVIDER_CLASSES: Dict[str, Type[StorageProvider]] = {
+    "onedrive": OneDriveProvider,
+    "gdrive": GDriveProvider,
+    "dropbox": DropboxProvider,
+    "box": BoxProvider,
+    "s3": S3Provider,
+    "webdav": WebDAVProvider,
+    "local": LocalProvider,
+}
+
+OAUTH_PROVIDERS = ("onedrive", "gdrive", "dropbox", "box")
+
+
+def list_providers() -> List[Type[StorageProvider]]:
+    return list(PROVIDER_CLASSES.values())
+
+
+def create_provider(
+    provider_type: str,
+    *,
+    config: Config,
+    auth: OAuthManager,
+    state: StateStore,
+    http_client: Optional[httpx.AsyncClient] = None,
+) -> StorageProvider:
+    key = provider_type.lower().strip()
+    if key not in PROVIDER_CLASSES:
+        supported = ", ".join(PROVIDER_CLASSES.keys())
+        raise ValueError(f"Unknown provider '{provider_type}'. Supported providers: {supported}")
+
+    if key == "onedrive":
+        return OneDriveProvider(auth=auth, state=state, http_client=http_client)
+    if key == "gdrive":
+        return GDriveProvider(auth=auth, state=state, http_client=http_client)
+    if key == "dropbox":
+        return DropboxProvider(auth=auth, state=state, http_client=http_client)
+    if key == "box":
+        return BoxProvider(auth=auth, state=state, http_client=http_client)
+    if key == "s3":
+        return S3Provider(provider_cfg=config.provider_config("s3"), state=state, http_client=http_client)
+    if key == "webdav":
+        return WebDAVProvider(provider_cfg=config.provider_config("webdav"), state=state, http_client=http_client)
+    if key == "local":
+        return LocalProvider(provider_cfg=config.provider_config("local"), state=state)
+
+    raise ValueError(f"Unsupported provider: {provider_type}")

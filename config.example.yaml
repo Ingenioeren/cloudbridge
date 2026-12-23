@@ -1,0 +1,61 @@
+# CloudBridge Configuration Example — copy to config.yaml (or run: python -m cloudbridge init)
+# Supported providers: onedrive | gdrive | dropbox | box | s3 | webdav | local
+
+source:
+  provider: "onedrive"
+  path: ""
+
+destination:
+  provider: "gdrive"
+  path: "CloudBridge Migration"
+
+providers:
+  onedrive:
+    client_id: ""
+    tenant: "common"
+
+  gdrive:
+    credentials_file: "credentials.json"
+    client_id: ""
+    client_secret: ""
+
+  dropbox:
+    app_key: ""
+    app_secret: ""
+
+  box:
+    client_id: ""
+    client_secret: ""
+
+  s3:
+    endpoint_url: ""
+    region: "us-east-1"
+    bucket: ""
+    access_key_id: ""
+    secret_access_key: ""
+
+  webdav:
+    base_url: ""
+    username: ""
+    password: ""
+
+  local:
+    base_path: ""
+
+chunk_size_mb: 8
+concurrency: 3
+max_bandwidth_mbps: 0.0
+verify_existing_on_dest: true
+daily_upload_limit_gb: 700.0
+max_retries: 6
+skip_patterns:
+  - "desktop.ini"
+  - "Thumbs.db"
+  - ".DS_Store"
+  - "~$*"
+  - "*.tmp"
+
+data_dir: "data"
+dashboard_enabled: true
+dashboard_host: "127.0.0.1"
+dashboard_port: 8765
