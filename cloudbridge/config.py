@@ -10,7 +10,45 @@ from typing import Any, Dict, List
 
 import yaml
 
-SUPPORTED_PROVIDERS = ("onedrive", "gdrive", "dropbox", "box", "s3", "webdav", "local")
+SUPPORTED_PROVIDERS = (
+    "onedrive",
+    "gdrive",
+    "dropbox",
+    "protondrive",
+    "jottacloud",
+    "pcloud",
+    "mega",
+    "icloud",
+    "box",
+    "s3",
+    "webdav",
+    "local",
+    "rclone",
+)
+
+
+def _default_providers_dict() -> Dict[str, Dict[str, Any]]:
+    return {
+        "onedrive": {"client_id": "", "tenant": "common"},
+        "gdrive": {"credentials_file": "credentials.json", "client_id": "", "client_secret": ""},
+        "dropbox": {"app_key": "", "app_secret": ""},
+        "protondrive": {"username": "", "password": "", "otp_2fa": "", "mailbox_password": ""},
+        "jottacloud": {"login_token": "", "device": "", "mountpoint": ""},
+        "pcloud": {"client_id": "", "client_secret": "", "region": "us"},
+        "mega": {"username": "", "password": ""},
+        "icloud": {"apple_id": "", "password": "", "trust_token": ""},
+        "box": {"client_id": "", "client_secret": ""},
+        "s3": {
+            "endpoint_url": "",
+            "region": "us-east-1",
+            "bucket": "",
+            "access_key_id": "",
+            "secret_access_key": "",
+        },
+        "webdav": {"base_url": "", "username": "", "password": ""},
+        "local": {"base_path": ""},
+        "rclone": {"remote_name": "", "backend_type": "", "options": "", "config_path": ""},
+    }
 
 
 @dataclass
@@ -27,23 +65,7 @@ class Config:
     )
 
     # Provider-specific settings (only populate the providers you use)
-    providers: Dict[str, Dict[str, Any]] = field(
-        default_factory=lambda: {
-            "onedrive": {"client_id": "", "tenant": "common"},
-            "gdrive": {"credentials_file": "credentials.json", "client_id": "", "client_secret": ""},
-            "dropbox": {"app_key": "", "app_secret": ""},
-            "box": {"client_id": "", "client_secret": ""},
-            "s3": {
-                "endpoint_url": "",
-                "region": "us-east-1",
-                "bucket": "",
-                "access_key_id": "",
-                "secret_access_key": "",
-            },
-            "webdav": {"base_url": "", "username": "", "password": ""},
-            "local": {"base_path": ""},
-        }
-    )
+    providers: Dict[str, Dict[str, Any]] = field(default_factory=_default_providers_dict)
 
     # Streaming & performance (zero local disk buffering)
     chunk_size_mb: int = 8  # Auto-aligned to destination provider chunk alignment
@@ -90,21 +112,7 @@ class Config:
         self.destination.provider = self.destination.provider.lower()
 
         # Ensure all default provider dicts exist
-        defaults = {
-            "onedrive": {"client_id": "", "tenant": "common"},
-            "gdrive": {"credentials_file": "credentials.json", "client_id": "", "client_secret": ""},
-            "dropbox": {"app_key": "", "app_secret": ""},
-            "box": {"client_id": "", "client_secret": ""},
-            "s3": {
-                "endpoint_url": "",
-                "region": "us-east-1",
-                "bucket": "",
-                "access_key_id": "",
-                "secret_access_key": "",
-            },
-            "webdav": {"base_url": "", "username": "", "password": ""},
-            "local": {"base_path": ""},
-        }
+        defaults = _default_providers_dict()
         for name, dvals in defaults.items():
             merged = dict(dvals)
             merged.update(self.providers.get(name, {}) or {})

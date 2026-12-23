@@ -359,6 +359,22 @@ def service_uninstall(ctx: click.Context) -> None:
         sys.exit(1)
 
 
+@cli.command("install-rclone")
+@click.pass_context
+def install_rclone_cmd(ctx: click.Context) -> None:
+    """Download and install the official rclone bridge engine (for Proton Drive, Jottacloud, MEGA, iCloud & 70+ hosters)."""
+    controller = ServiceController(ctx.obj["config_path"])
+    try:
+        click.echo("Downloading official rclone engine into local data/bin/...")
+        st = controller.install_rclone_engine()
+        click.echo(f"Ready: {st['version']} ({st['path']})")
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
+    finally:
+        controller.shutdown()
+
+
 @cli.command()
 def providers() -> None:
     """List all supported cloud & local storage providers."""
@@ -435,6 +451,8 @@ def auth(ctx: click.Context, provider: str, no_browser: bool, read_write: bool) 
                 await mgr.login_dropbox(on_url, open_browser=not no_browser)
             elif prov_key == "box":
                 await mgr.login_box(on_url, open_browser=not no_browser)
+            elif prov_key == "pcloud":
+                await mgr.login_pcloud(on_url, open_browser=not no_browser)
 
             p = create_provider(prov_key, config=cfg, auth=mgr, state=state)
             info = await p.check_connection()

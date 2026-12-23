@@ -23,9 +23,39 @@ providers:
     app_key: ""
     app_secret: ""
 
+  protondrive:
+    username: ""
+    password: ""
+    otp_2fa: ""
+    mailbox_password: ""
+
+  jottacloud:
+    login_token: ""
+    device: ""
+    mountpoint: ""
+
+  pcloud:
+    region: "us"        # "us" or "eu"
+    client_id: ""
+    client_secret: ""
+
+  mega:
+    username: ""
+    password: ""
+
+  icloud:
+    apple_id: ""
+    password: ""
+    trust_token: ""
+
   box:
     client_id: ""
     client_secret: ""
+
+  rclone:               # 70+ additional hosters (koofr, yandex, filen, storj, sftp, seafile...)
+    remote_name: ""
+    backend_type: ""
+    options: ""
 
   s3:
     endpoint_url: ""

@@ -30,6 +30,10 @@ DROPBOX_TOKEN_URI = "https://api.dropboxapi.com/oauth2/token"
 BOX_AUTH_URI = "https://account.box.com/api/oauth2/authorize"
 BOX_TOKEN_URI = "https://api.box.com/oauth2/token"
 
+PCLOUD_AUTH_URI = "https://my.pcloud.com/oauth2/authorize"
+PCLOUD_US_TOKEN_URI = "https://api.pcloud.com/oauth2_token"
+PCLOUD_EU_TOKEN_URI = "https://eapi.pcloud.com/oauth2_token"
+
 
 class AuthError(RuntimeError):
     """Raised when OAuth2 login or token refresh fails."""
@@ -92,6 +96,7 @@ class OAuthManager:
             "gdrive": asyncio.Lock(),
             "dropbox": asyncio.Lock(),
             "box": asyncio.Lock(),
+            "pcloud": asyncio.Lock(),
         }
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -450,4 +455,37 @@ class OAuthManager:
             "scope": "",
         }
         self.tokens.set("box", token_data)
+        return token_data
+
+    # --- pCloud Login (OAuth2 — US & EU regions) ---
+
+    async def login_pcloud(self, on_url: Callable[[str], None], open_browser: bool = True) -> Dict[str, Any]:
+        pcfg = self.config.provider_config("pcloud")
+        cid, csec = pcfg.get("client_id", ""), pcfg.get("client_secret", "")
+        region = str(pcfg.get("region", "us")).lower().strip()
+        if not cid or not csec:
+            raise AuthError("Missing providers.pcloud.client_id / client_secret (register Redirect URI http://127.0.0.1:53682/callback).")
+
+        token_url = PCLOUD_EU_TOKEN_URI if region == "eu" else PCLOUD_US_TOKEN_URI
+        payload = await self._run_loopback_oauth(
+            provider_label="pCloud",
+            auth_base_url=PCLOUD_AUTH_URI,
+            token_url=token_url,
+            auth_params_extra={"client_id": cid},
+            token_data_extra={"client_id": cid, "client_secret": csec},
+            use_pkce=False,
+            on_url=on_url,
+            open_browser=open_browser,
+        )
+        if "access_token" not in payload:
+            raise AuthError(f"pCloud OAuth token response missing access_token: {payload}")
+        loc_id = payload.get("locationid")
+        detected_region = "eu" if loc_id == 2 else ("us" if loc_id == 1 else region)
+        token_data = {
+            "access_token": payload["access_token"],
+            "refresh_token": "",  # pCloud OAuth tokens are long-lived until revoked
+            "expires_at": time.time() + 10 * 365 * 86400,
+            "region": detected_region,
+        }
+        self.tokens.set("pcloud", token_data)
         return token_data

@@ -357,6 +357,30 @@ const PROVIDER_HELP = {
     <li>Under <strong>Permissions</strong> enable <code>files.metadata.read/write</code>, <code>files.content.read/write</code>, <code>account_info.read</code>.</li>
     <li>Under <strong>Settings → Redirect URIs</strong> add <code>http://127.0.0.1:53682/callback</code> and copy your <strong>App key</strong> below.</li>
   </ol></details>`,
+  protondrive: `<details class="help-box"><summary>How Proton Drive (E2EE) works in CloudBridge</summary><ol>
+    <li>Enter your Proton email and password (plus current 6-digit 2FA TOTP code if 2FA is enabled on your Proton account).</li>
+    <li>CloudBridge runs a local zero-disk encrypted bridge (powered by rclone's OpenPGP/SRP implementation) so files stay end-to-end encrypted without downloading your drive to disk.</li>
+    <li>Note: If your Proton account uses a separate two-password mailbox password, fill in the optional Mailbox Password box.</li>
+  </ol></details>`,
+  jottacloud: `<details class="help-box"><summary>How to get a Jottacloud Personal Login Token (1 min)</summary><ol>
+    <li>Log in at <a href="https://www.jottacloud.com/web/secure" target="_blank">jottacloud.com/web/secure</a> (Account → Security).</li>
+    <li>Scroll to <strong>Personal Login Token</strong>, click <strong>Generate</strong>, and paste the token below.</li>
+    <li>CloudBridge exchanges the one-time token for a persistent OAuth refresh token automatically on first connection.</li>
+  </ol></details>`,
+  pcloud: `<details class="help-box"><summary>How to connect pCloud (US or EU)</summary><ol>
+    <li>Open <a href="https://docs.pcloud.com/my_apps/" target="_blank">pCloud Developer Console</a> → Create App.</li>
+    <li>Add Redirect URI <code>http://127.0.0.1:53682/callback</code>, select your data region (US or EU), paste Client ID &amp; Secret, and click <strong>Connect pCloud</strong>.</li>
+  </ol></details>`,
+  mega: `<details class="help-box"><summary>How MEGA (E2EE) works in CloudBridge</summary><ol>
+    <li>Enter your MEGA account email and password. (Note: MEGA accounts with 2FA enabled are not supported by the rclone MEGA backend.)</li>
+  </ol></details>`,
+  icloud: `<details class="help-box"><summary>How Apple iCloud Drive works in CloudBridge</summary><ol>
+    <li>Enter your Apple ID and password. If 2FA is active, provide your iCloud trust token or run rclone's interactive setup once and select the remote under <code>rclone</code>.</li>
+  </ol></details>`,
+  rclone: `<details class="help-box"><summary>Connect ANY of 70+ Cloud Hosters via rclone</summary><ol>
+    <li>Supports Koofr, Yandex Disk, Filen, Storj, Seafile, Azure Blob, Google Cloud Storage, Oracle Cloud, HiDrive, 1fichier, Zoho WorkDrive, FTP/SFTP, and more.</li>
+    <li>Either enter an existing rclone <strong>Remote Name</strong> (auto-detected if installed) OR enter a <strong>Backend Type</strong> (e.g. <code>koofr</code>, <code>yandex</code>, <code>sftp</code>) + <code>key=value</code> options.</li>
+  </ol></details>`,
   box: `<details class="help-box"><summary>How to get Box OAuth credentials (2 min)</summary><ol>
     <li>Open <a href="https://app.box.com/developers/console" target="_blank">Box Developer Console</a> → Create New App → Custom App → User Authentication (OAuth 2.0).</li>
     <li>Set Redirect URI to <code>http://127.0.0.1:53682/callback</code> and copy Client ID &amp; Client Secret below.</li>
@@ -406,6 +430,60 @@ function renderProviderCard(roleLabel, pkey) {
       <input type="text" data-prov="dropbox" data-field="app_key" value="${esc(p.app_key || '')}" placeholder="Dropbox App key" />
       <label>App Secret (optional with PKCE) ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
       <input type="password" data-prov="dropbox" data-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />`;
+  } else if (pkey === 'protondrive') {
+    fieldsHtml = `
+      <label>Proton Email / Username</label>
+      <input type="text" data-prov="protondrive" data-field="username" value="${esc(p.username || '')}" placeholder="you@proton.me" />
+      <label>Proton Password ${p.has_password ? '<span class="ok-text">(saved — leave blank to keep)</span>' : ''}</label>
+      <input type="password" data-prov="protondrive" data-field="password" value="" placeholder="${p.has_password ? '•••••••• (saved)' : 'Account password'}" />
+      <label>2FA TOTP Code (optional — 6-digit code if 2FA enabled)</label>
+      <input type="text" data-prov="protondrive" data-field="otp_2fa" value="${esc(p.otp_2fa || '')}" placeholder="123456 (optional)" />
+      <label>Mailbox Password (only for two-password Proton accounts) ${p.has_mailbox_password ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="protondrive" data-field="mailbox_password" value="" placeholder="Optional" />`;
+  } else if (pkey === 'jottacloud') {
+    fieldsHtml = `
+      <label>Personal Login Token (from jottacloud.com/web/secure) ${p.has_login_token ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="jottacloud" data-field="login_token" value="" placeholder="${p.has_login_token ? '•••••••• (saved)' : 'Paste Personal Login Token'}" />
+      <label>Device Name (optional — leave blank for default Jotta device)</label>
+      <input type="text" data-prov="jottacloud" data-field="device" value="${esc(p.device || '')}" placeholder="Jotta (default)" />
+      <label>Mountpoint (optional — e.g. Archive or Sync)</label>
+      <input type="text" data-prov="jottacloud" data-field="mountpoint" value="${esc(p.mountpoint || '')}" placeholder="Archive (default)" />`;
+  } else if (pkey === 'pcloud') {
+    fieldsHtml = `
+      <label>Data Center Region</label>
+      <select data-prov="pcloud" data-field="region">
+        <option value="us" ${(p.region || 'us') === 'us' ? 'selected' : ''}>United States (api.pcloud.com)</option>
+        <option value="eu" ${(p.region || '') === 'eu' ? 'selected' : ''}>Europe (eapi.pcloud.com)</option>
+      </select>
+      <label>Client ID</label>
+      <input type="text" data-prov="pcloud" data-field="client_id" value="${esc(p.client_id || '')}" />
+      <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="pcloud" data-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : ''}" />`;
+  } else if (pkey === 'mega') {
+    fieldsHtml = `
+      <label>MEGA Email</label>
+      <input type="text" data-prov="mega" data-field="username" value="${esc(p.username || '')}" placeholder="you@example.com" />
+      <label>MEGA Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="mega" data-field="password" value="" placeholder="${p.has_password ? '•••••••• (saved)' : ''}" />`;
+  } else if (pkey === 'icloud') {
+    fieldsHtml = `
+      <label>Apple ID</label>
+      <input type="text" data-prov="icloud" data-field="apple_id" value="${esc(p.apple_id || '')}" placeholder="you@icloud.com" />
+      <label>Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="icloud" data-field="password" value="" placeholder="${p.has_password ? '•••••••• (saved)' : ''}" />
+      <label>Trust Token (optional) ${p.has_trust_token ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-prov="icloud" data-field="trust_token" value="" placeholder="Optional" />`;
+  } else if (pkey === 'rclone') {
+    const remotes = (LAST_STATUS?.rclone?.user_remotes || CONFIG?.rclone?.user_remotes || []);
+    const remHint = remotes.length ? `Detected remotes: ${remotes.join(', ')}` : 'Leave blank to configure by Backend Type + Options below';
+    fieldsHtml = `
+      <label>Existing rclone Remote Name (optional)</label>
+      <input type="text" data-prov="rclone" data-field="remote_name" value="${esc(p.remote_name || '')}" placeholder="e.g. my_koofr" />
+      <div class="hint">${esc(remHint)}</div>
+      <label>OR Backend Type (70+ supported: koofr, yandex, filen, storj, sftp, seafile...)</label>
+      <input type="text" data-prov="rclone" data-field="backend_type" value="${esc(p.backend_type || '')}" placeholder="e.g. koofr" />
+      <label>Backend Options (key=value, one per line)</label>
+      <textarea data-prov="rclone" data-field="options" placeholder="user=alice@example.com&#10;password=your-app-password">${esc(p.options || '')}</textarea>`;
   } else if (pkey === 'box') {
     fieldsHtml = `
       <label>Client ID</label>
@@ -454,10 +532,23 @@ function renderProviderCard(roleLabel, pkey) {
       </div>`;
   }
 
+  let rcloneBanner = '';
+  if (meta.uses_rclone) {
+    const rc = LAST_STATUS?.rclone || CONFIG?.rclone || { installed: false };
+    rcloneBanner = rc.installed
+      ? `<div class="hint ok-text" style="margin-top:10px;">✓ Bridge engine ready (${esc(rc.version || 'rclone')})</div>`
+      : `<div class="auth-box" style="margin-top:10px;">
+           <div><strong>One-time Bridge Engine Required</strong></div>
+           <div class="hint" style="margin-bottom:8px;">${esc(meta.name)} uses the open-source rclone E2EE/protocol engine to stream without disk buffering.</div>
+           <button class="primary sm" onclick="installRclone(this)">Download &amp; Install Engine Automatically</button>
+         </div>`;
+  }
+
   return `<div class="card">
     <div class="row-between">
       <div><h3>${esc(roleLabel)}: ${esc(meta.name)}</h3><div class="hint">${esc(meta.description)}</div></div>
     </div>
+    ${rcloneBanner}
     ${fieldsHtml}
     ${PROVIDER_HELP[pkey] || ''}
     ${oauthHtml}
@@ -596,6 +687,25 @@ async function testConnections() {
 async function svcAction(url) {
   const d = await doPost(url);
   if (d && d.message) toast(d.message);
+}
+
+async function installRclone(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Downloading official rclone (~20 MB)...'; }
+  try {
+    const r = await fetch('/api/rclone/install', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || d.error) {
+      toast(d.error || 'Failed to install rclone engine', true);
+      if (btn) { btn.disabled = false; btn.textContent = 'Retry Install Engine'; }
+    } else {
+      toast('Bridge engine installed: ' + (d.version || 'ready') + '!');
+      await loadConfig();
+      await refreshStatus();
+    }
+  } catch (e) {
+    toast('Install failed: ' + e, true);
+    if (btn) { btn.disabled = false; btn.textContent = 'Retry Install Engine'; }
+  }
 }
 
 function updateOAuthBoxes() {
@@ -829,6 +939,17 @@ def create_service_app(controller: ServiceController) -> Flask:
     @app.get("/api/service/status")
     def api_service_status():
         return jsonify(controller.autostart.status())
+
+    @app.get("/api/rclone/status")
+    def api_rclone_status():
+        return jsonify(controller.get_rclone_status(force_refresh=True))
+
+    @app.post("/api/rclone/install")
+    def api_rclone_install():
+        try:
+            return jsonify(controller.install_rclone_engine())
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
 
     @app.post("/api/service/install")
     def api_service_install():

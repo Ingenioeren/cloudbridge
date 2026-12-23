@@ -45,10 +45,16 @@ Every provider works as **both Source and Destination**:
 | `onedrive` | **Microsoft OneDrive** (Personal & Work/School) | OAuth2 Device Code | `/delta` incremental scan + 320 KiB resumable chunks |
 | `gdrive` | **Google Drive** | OAuth2 Browser PKCE | Paginated scan + 256 KiB resumable chunks + 750 GB/24h quota guard |
 | `dropbox` | **Dropbox** | OAuth2 Browser PKCE | Native delta cursor scan + 4 MiB resumable upload sessions |
+| `protondrive` | **Proton Drive** (Zero-Knowledge E2EE) | Proton Email + Password (+ 2FA) | Zero-disk E2EE streaming via built-in rclone bridge |
+| `jottacloud` | **Jottacloud (Jotta Drive)** | Personal Login Token (OIDC) | Auto-exchanged refresh token + zero-disk streaming |
+| `pcloud` | **pCloud** (US & EU data centers) | OAuth2 Browser | Native official API — Range streaming & streaming PUT |
+| `mega` | **MEGA** (Zero-Knowledge E2EE) | Email + Password | Zero-disk E2EE streaming via built-in rclone bridge |
+| `icloud` | **Apple iCloud Drive** | Apple ID + Password + Trust Token | Zero-disk streaming via built-in rclone bridge |
 | `box` | **Box** | OAuth2 Browser | Checkpointed scan + chunked upload sessions (SHA-1 verified) |
 | `s3` | **AWS S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO, DigitalOcean Spaces** | Access Key + Secret (SigV4) | `ListObjectsV2` cursor + 5 MiB S3 Multipart resumable uploads |
-| `webdav` | **Nextcloud, ownCloud, Koofr, pCloud WebDAV, Synology NAS, Hetzner Storage Box** | Basic Auth (App Password) | Checkpointed `PROPFIND` + zero-disk async streaming `PUT` |
+| `webdav` | **Nextcloud, ownCloud, Koofr, Synology NAS, Hetzner Storage Box** | Basic Auth (App Password) | Checkpointed `PROPFIND` + zero-disk async streaming `PUT` |
 | `local` | **Local Folder, External USB Drive, Mapped SMB/NAS Share** | None | Direct seek/range reads + resumable `.cloudbridge.part` writes |
+| `rclone` | **70+ Additional Hosters** (Koofr, Yandex Disk, Filen, Storj, Seafile, Azure Blob, GCS, FTP/SFTP, HiDrive...) | rclone Remote or Backend Config | One-click engine install inside Web UI + zero-disk streaming |
 
 ---
 

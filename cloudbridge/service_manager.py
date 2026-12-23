@@ -14,7 +14,8 @@ from .auth import AuthError, OAuthManager
 from .autostart import AutoStartManager
 from .config import Config, EndpointConfig, SUPPORTED_PROVIDERS
 from .engine import TransferEngine
-from .providers import OAUTH_PROVIDERS, create_provider, list_providers
+from .providers import OAUTH_PROVIDERS, RCLONE_POWERED_PROVIDERS, create_provider, list_providers
+from .rclone_runtime import RcloneRuntime
 from .state import StateStore
 
 logger = logging.getLogger("cloudbridge")
@@ -23,6 +24,11 @@ SECRET_FIELDS = {
     "gdrive": ("client_secret",),
     "dropbox": ("app_secret",),
     "box": ("client_secret",),
+    "pcloud": ("client_secret",),
+    "protondrive": ("password", "mailbox_password"),
+    "jottacloud": ("login_token",),
+    "mega": ("password",),
+    "icloud": ("password", "trust_token"),
     "s3": ("secret_access_key",),
     "webdav": ("password",),
 }
@@ -53,6 +59,9 @@ class ServiceController:
         self.config.ensure_dirs()
         self.state = StateStore(self.config.state_db_path)
         self.autostart = AutoStartManager(self.config_path)
+        self.rclone_runtime = RcloneRuntime(self.config.data_dir)
+        self._rclone_status_cache: Optional[Dict[str, Any]] = None
+        self._rclone_status_at: float = 0.0
 
         # Dedicated asyncio loop thread for async OAuth, connection checks, scans, and transfers
         self._loop = asyncio.new_event_loop()
@@ -142,10 +151,30 @@ class ServiceController:
                         "auth_mode": cls.auth_mode,
                         "description": cls.description,
                         "resumable_chunks": cls.supports_resumable_chunks,
+                        "uses_rclone": cls.provider_type in RCLONE_POWERED_PROVIDERS,
                     }
                     for cls in list_providers()
                 ],
+                "rclone": self.get_rclone_status(),
             }
+
+    def get_rclone_status(self, *, force_refresh: bool = False) -> Dict[str, Any]:
+        if not force_refresh and self._rclone_status_cache is not None and (time.time() - self._rclone_status_at) < 20.0:
+            return dict(self._rclone_status_cache)
+        st = self.rclone_runtime.status()
+        st["user_remotes"] = self.rclone_runtime.list_user_remotes() if st.get("installed") else []
+        self._rclone_status_cache = st
+        self._rclone_status_at = time.time()
+        return dict(st)
+
+    def install_rclone_engine(self) -> Dict[str, Any]:
+        self.state.add_event("INFO", "Downloading and installing official rclone bridge engine...")
+        st = self.rclone_runtime.install()
+        st["user_remotes"] = self.rclone_runtime.list_user_remotes()
+        self._rclone_status_cache = st
+        self._rclone_status_at = time.time()
+        self.state.add_event("INFO", f"Installed rclone bridge engine: {st.get('version') or st.get('path')}")
+        return dict(st)
 
     def update_config(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
@@ -288,6 +317,8 @@ class ServiceController:
                         await mgr.login_dropbox(on_url, open_browser=False)
                     elif prov == "box":
                         await mgr.login_box(on_url, open_browser=False)
+                    elif prov == "pcloud":
+                        await mgr.login_pcloud(on_url, open_browser=False)
 
                 # Verify account right after OAuth succeeds
                 p = create_provider(prov, config=self.config, auth=mgr, state=self.state)
@@ -501,4 +532,5 @@ class ServiceController:
             "skipped": self.state.get_skipped_files(limit=50),
             "events": self.state.get_recent_events(limit=60),
             "autostart": self.autostart.status(),
+            "rclone": self.get_rclone_status(),
         }

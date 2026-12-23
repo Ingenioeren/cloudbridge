@@ -61,6 +61,11 @@ class FakeMultiCloudRig:
         self.dav_files: Dict[str, bytes] = {}
         self.dav_dirs: set[str] = {"/"}
 
+        # pCloud mock storage
+        self.pcloud_folders: Dict[str, Dict[str, Any]] = {"0": {"folderid": 0, "name": "/", "parent": None}}
+        self.pcloud_files: Dict[str, Dict[str, Any]] = {}
+        self.pcloud_next_id = 100
+
         # Fault injection knobs
         self.expire_od_download_url_once: Dict[str, int] = {}
         self.return_429_once = False
@@ -394,6 +399,67 @@ class FakeMultiCloudRig:
                 self.dav_files[rel] = bytes(body)
                 return httpx.Response(201)
 
+        # ==================== PCLOUD (US/EU) ====================
+        if host in ("api.pcloud.com", "eapi.pcloud.com"):
+            ep = request.url.path.lstrip("/")
+            params = request.url.params
+            if ep == "createfolderifnotexists":
+                pid = str(params.get("folderid", "0"))
+                name = params.get("name", "")
+                for fl in self.pcloud_folders.values():
+                    if fl["parent"] == pid and fl["name"] == name:
+                        return httpx.Response(200, json={"result": 0, "metadata": {"folderid": fl["folderid"]}})
+                fid = self.pcloud_next_id
+                self.pcloud_next_id += 1
+                self.pcloud_folders[str(fid)] = {"folderid": fid, "name": name, "parent": pid}
+                return httpx.Response(200, json={"result": 0, "metadata": {"folderid": fid}})
+            if ep == "listfolder":
+                fid = str(params.get("folderid", "0"))
+                contents = []
+                for fl in self.pcloud_folders.values():
+                    if fl["parent"] == fid:
+                        contents.append({"isfolder": True, "folderid": fl["folderid"], "name": fl["name"]})
+                for f in self.pcloud_files.values():
+                    if f["folderid"] == fid:
+                        contents.append(
+                            {
+                                "isfolder": False,
+                                "fileid": f["fileid"],
+                                "name": f["name"],
+                                "size": len(f["data"]),
+                                "hash": f["fileid"],
+                            }
+                        )
+                return httpx.Response(200, json={"result": 0, "metadata": {"folderid": int(fid), "contents": contents}})
+            if ep == "uploadfile":
+                fid = str(params.get("folderid", "0"))
+                fname = params.get("filename", "")
+                body = request.read() if hasattr(request, "read") else request.content
+                file_id = self.pcloud_next_id
+                self.pcloud_next_id += 1
+                self.pcloud_files[str(file_id)] = {
+                    "fileid": file_id,
+                    "folderid": fid,
+                    "name": fname,
+                    "data": bytes(body),
+                }
+                return httpx.Response(200, json={"result": 0, "metadata": [{"fileid": file_id, "name": fname}]})
+            if ep == "getfilelink":
+                file_id = str(params.get("fileid"))
+                f = self.pcloud_files[file_id]
+                return httpx.Response(
+                    200,
+                    json={"result": 0, "hosts": ["cdn.pcloud.mock"], "path": f"/dl/{file_id}", "size": len(f["data"])},
+                )
+
+        if host == "cdn.pcloud.mock":
+            file_id = request.url.path.rsplit("/", 1)[-1]
+            data = self.pcloud_files[file_id]["data"]
+            m = re.match(r"bytes=(\d+)-(\d+)", request.headers.get("Range", ""))
+            assert m
+            s, e = int(m.group(1)), int(m.group(2))
+            return httpx.Response(206, content=data[s : e + 1])
+
         return httpx.Response(500, text=f"Unhandled mock request: {request.method} {url}")
 
 
@@ -418,6 +484,12 @@ class UniversalCloudBridgeTests(unittest.TestCase):
             "gdrive": {"client_id": "gd_cid", "client_secret": "gd_sec"},
             "dropbox": {"app_key": "dbx_key", "app_secret": "dbx_sec"},
             "box": {"client_id": "box_cid", "client_secret": "box_sec"},
+            "pcloud": {"client_id": "pc_cid", "client_secret": "pc_sec", "region": "eu"},
+            "protondrive": {"username": "alice@proton.me", "password": "pw"},
+            "jottacloud": {"login_token": "tok123"},
+            "mega": {"username": "alice@mega.nz", "password": "pw"},
+            "icloud": {"apple_id": "alice@icloud.com", "password": "pw"},
+            "rclone": {"remote_name": "", "backend_type": "", "options": ""},
             "s3": {
                 "endpoint_url": "https://s3.mock.local",
                 "region": "us-east-1",
@@ -449,7 +521,7 @@ class UniversalCloudBridgeTests(unittest.TestCase):
         state = StateStore(cfg.state_db_path)
         tokens = TokenStore(cfg.token_store_path)
         future = time.time() + 3600
-        for p in ("onedrive", "gdrive", "dropbox", "box"):
+        for p in ("onedrive", "gdrive", "dropbox", "box", "pcloud"):
             tokens.set(p, {"access_token": f"{p}_tok", "refresh_token": f"{p}_ref", "expires_at": future})
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(rig.handler))
@@ -466,7 +538,24 @@ class UniversalCloudBridgeTests(unittest.TestCase):
 
     def test_provider_registry_complete(self) -> None:
         keys = {cls.provider_type for cls in list_providers()}
-        self.assertEqual(keys, {"onedrive", "gdrive", "dropbox", "box", "s3", "webdav", "local"})
+        self.assertEqual(
+            keys,
+            {
+                "onedrive",
+                "gdrive",
+                "dropbox",
+                "protondrive",
+                "jottacloud",
+                "pcloud",
+                "mega",
+                "icloud",
+                "box",
+                "s3",
+                "webdav",
+                "local",
+                "rclone",
+            },
+        )
 
     def test_onedrive_to_gdrive_mid_file_resume_and_faults(self) -> None:
         rig = FakeMultiCloudRig()
@@ -777,6 +866,75 @@ class UniversalCloudBridgeTests(unittest.TestCase):
         r_svc = tc.get("/api/service/status")
         self.assertEqual(r_svc.status_code, 200)
         self.assertIn("installed", r_svc.get_json())
+
+        # 7. Proton Drive & Jottacloud secret masking + rclone status API
+        r_pj = tc.post(
+            "/api/config",
+            json={
+                "source": {"provider": "protondrive", "path": ""},
+                "destination": {"provider": "jottacloud", "path": "Backup"},
+                "providers": {
+                    "protondrive": {"username": "alice@proton.me", "password": "SECRET_PROTON_PW", "otp_2fa": "123456"},
+                    "jottacloud": {"login_token": "SECRET_JOTTA_TOKEN"},
+                },
+            },
+        )
+        self.assertEqual(r_pj.status_code, 200)
+        pj_cfg = r_pj.get_json()
+        self.assertTrue(pj_cfg["providers"]["protondrive"]["has_password"])
+        self.assertEqual(pj_cfg["providers"]["protondrive"]["password"], "")
+        self.assertTrue(pj_cfg["providers"]["jottacloud"]["has_login_token"])
+        self.assertEqual(pj_cfg["providers"]["jottacloud"]["login_token"], "")
+
+        r_rc = tc.get("/api/rclone/status")
+        self.assertEqual(r_rc.status_code, 200)
+        self.assertIn("installed", r_rc.get_json())
+
+    def test_pcloud_eu_bidirectional_streaming(self) -> None:
+        rig = FakeMultiCloudRig()
+        chunk = 64 * 1024
+        src_dir = self.root / "pc_src"
+        (src_dir / "Archive").mkdir(parents=True)
+        payload = os.urandom(chunk * 2 + 321)
+        (src_dir / "Archive" / "video.mkv").write_bytes(payload)
+
+        async def _run() -> None:
+            # 1. Local -> pCloud (EU)
+            _, state1, eng1, c1 = self._make_setup(
+                "local",
+                "pcloud",
+                rig=rig,
+                chunk_bytes=chunk,
+                extra_providers={"local": {"base_path": str(src_dir)}},
+                db_name="loc_pc.db",
+            )
+            try:
+                await eng1.run()
+                self.assertEqual(state1.get_summary()["counts"]["completed"], 1)
+                self.assertEqual(len(rig.pcloud_files), 1)
+                uploaded = next(iter(rig.pcloud_files.values()))
+                self.assertEqual(uploaded["data"], payload)
+            finally:
+                await c1.aclose()
+
+            # 2. pCloud (EU) -> Local (reverse streaming with Range download!)
+            dst_dir = self.root / "pc_dst"
+            _, state2, eng2, c2 = self._make_setup(
+                "pcloud",
+                "local",
+                rig=rig,
+                chunk_bytes=chunk,
+                extra_providers={"local": {"base_path": str(dst_dir)}},
+                db_name="pc_loc.db",
+            )
+            try:
+                await eng2.run()
+                self.assertEqual(state2.get_summary()["counts"]["completed"], 1)
+                self.assertEqual((dst_dir / "Migrated" / "Migrated" / "Archive" / "video.mkv").read_bytes(), payload)
+            finally:
+                await c2.aclose()
+
+        asyncio.run(_run())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Provider registry and factory for all supported cloud/local drive hosters."""
+"""Provider registry and factory for all supported cloud & local drive hosters."""
 
 from __future__ import annotations
 
@@ -15,6 +15,14 @@ from .dropbox import DropboxProvider
 from .gdrive import GDriveProvider
 from .local import LocalProvider
 from .onedrive import OneDriveProvider
+from .pcloud import PCloudProvider
+from .rclone_bridge import (
+    ICloudDriveProvider,
+    JottacloudProvider,
+    MegaProvider,
+    ProtonDriveProvider,
+    RcloneBridgeProvider,
+)
 from .s3 import S3Provider
 from .webdav import WebDAVProvider
 
@@ -22,13 +30,20 @@ PROVIDER_CLASSES: Dict[str, Type[StorageProvider]] = {
     "onedrive": OneDriveProvider,
     "gdrive": GDriveProvider,
     "dropbox": DropboxProvider,
+    "protondrive": ProtonDriveProvider,
+    "jottacloud": JottacloudProvider,
+    "pcloud": PCloudProvider,
+    "mega": MegaProvider,
+    "icloud": ICloudDriveProvider,
     "box": BoxProvider,
     "s3": S3Provider,
     "webdav": WebDAVProvider,
     "local": LocalProvider,
+    "rclone": RcloneBridgeProvider,
 }
 
-OAUTH_PROVIDERS = ("onedrive", "gdrive", "dropbox", "box")
+OAUTH_PROVIDERS = ("onedrive", "gdrive", "dropbox", "box", "pcloud")
+RCLONE_POWERED_PROVIDERS = ("protondrive", "jottacloud", "mega", "icloud", "rclone")
 
 
 def list_providers() -> List[Type[StorageProvider]]:
@@ -56,6 +71,48 @@ def create_provider(
         return DropboxProvider(auth=auth, state=state, http_client=http_client)
     if key == "box":
         return BoxProvider(auth=auth, state=state, http_client=http_client)
+    if key == "pcloud":
+        return PCloudProvider(
+            provider_cfg=config.provider_config("pcloud"),
+            auth=auth,
+            state=state,
+            http_client=http_client,
+        )
+    if key == "protondrive":
+        return ProtonDriveProvider(
+            provider_cfg=config.provider_config("protondrive"),
+            state=state,
+            data_dir=config.data_dir,
+            http_client=http_client,
+        )
+    if key == "jottacloud":
+        return JottacloudProvider(
+            provider_cfg=config.provider_config("jottacloud"),
+            state=state,
+            data_dir=config.data_dir,
+            http_client=http_client,
+        )
+    if key == "mega":
+        return MegaProvider(
+            provider_cfg=config.provider_config("mega"),
+            state=state,
+            data_dir=config.data_dir,
+            http_client=http_client,
+        )
+    if key == "icloud":
+        return ICloudDriveProvider(
+            provider_cfg=config.provider_config("icloud"),
+            state=state,
+            data_dir=config.data_dir,
+            http_client=http_client,
+        )
+    if key == "rclone":
+        return RcloneBridgeProvider(
+            provider_cfg=config.provider_config("rclone"),
+            state=state,
+            data_dir=config.data_dir,
+            http_client=http_client,
+        )
     if key == "s3":
         return S3Provider(provider_cfg=config.provider_config("s3"), state=state, http_client=http_client)
     if key == "webdav":
