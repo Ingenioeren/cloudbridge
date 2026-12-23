@@ -6,6 +6,7 @@ import asyncio
 import email.utils
 import json
 import random
+import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -31,6 +32,28 @@ PROPFIND_BODY = (
     b"<D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/><D:getetag/><D:getcontenttype/></D:prop>"
     b"</D:propfind>"
 )
+
+
+_MULTISTATUS_END_RE = re.compile(r"</(?:[A-Za-z0-9_-]+:)?multistatus\s*>", re.IGNORECASE)
+
+
+def _parse_multistatus_xml(raw_text: str) -> tuple[ET.Element, Optional[str]]:
+    """Parse WebDAV multistatus XML, tolerating trailing server errors (e.g. locked OneDrive Personal Vault).
+
+    Go's x/net/webdav (used by rclone serve webdav) writes HTTP 207 + </D:multistatus> before
+    calling Readdir(); if a folder like OneDrive's Personal Vault returns an error, it appends
+    plain text like 'Internal Server Error' right after </D:multistatus>.
+    """
+    text = raw_text.lstrip("\ufeff \t\r\n")
+    trailing_err: Optional[str] = None
+    m = _MULTISTATUS_END_RE.search(text)
+    if m:
+        after = text[m.end() :].strip()
+        if after:
+            trailing_err = after[:200]
+            text = text[: m.end()]
+    root = ET.fromstring(text)
+    return root, trailing_err
 
 
 def _strip_ns(tag: str) -> str:
@@ -161,18 +184,58 @@ class WebDAVProvider(StorageProvider):
                 cur_rel = queue[0]
                 target_path = join_rel_path(sub, cur_rel)
                 target_url = self._build_url(target_path)
-                resp = await self._request(
-                    "PROPFIND",
-                    target_url,
-                    headers={"Depth": "1", "Content-Type": "application/xml"},
-                    content=PROPFIND_BODY,
-                )
-                if resp.status_code == 404:
-                    raise SourceNotFoundError(f"WebDAV path not found: {target_path or '/'}")
-                if resp.status_code not in (200, 207):
-                    raise ProviderError(f"WebDAV PROPFIND failed ({resp.status_code}): {resp.text[:300]}")
+                try:
+                    resp = await self._request(
+                        "PROPFIND",
+                        target_url,
+                        headers={"Depth": "1", "Content-Type": "application/xml"},
+                        content=PROPFIND_BODY,
+                    )
+                except ProviderError as exc:
+                    if not cur_rel:
+                        raise
+                    state.add_event("WARN", f"Skipped inaccessible folder '{target_path}': {exc}")
+                    queue.pop(0)
+                    state.set_meta(cursor_key, json.dumps(queue)) if queue else state.delete_meta(cursor_key)
+                    continue
 
-                root = ET.fromstring(resp.text)
+                if resp.status_code == 404:
+                    if not cur_rel:
+                        raise SourceNotFoundError(f"WebDAV path not found: {target_path or '/'}")
+                    state.add_event("WARN", f"Skipped missing subfolder '{target_path}' (404)")
+                    queue.pop(0)
+                    state.set_meta(cursor_key, json.dumps(queue)) if queue else state.delete_meta(cursor_key)
+                    continue
+                if resp.status_code in (401, 403):
+                    if not cur_rel:
+                        raise ProviderError(f"Access denied on root folder ({resp.status_code}): {resp.text[:300]}")
+                    state.add_event("WARN", f"Skipped locked/forbidden folder '{target_path}' ({resp.status_code})")
+                    queue.pop(0)
+                    state.set_meta(cursor_key, json.dumps(queue)) if queue else state.delete_meta(cursor_key)
+                    continue
+                if resp.status_code not in (200, 207):
+                    if not cur_rel:
+                        raise ProviderError(f"WebDAV PROPFIND failed ({resp.status_code}): {resp.text[:300]}")
+                    state.add_event("WARN", f"Skipped unreadable folder '{target_path}' (HTTP {resp.status_code})")
+                    queue.pop(0)
+                    state.set_meta(cursor_key, json.dumps(queue)) if queue else state.delete_meta(cursor_key)
+                    continue
+
+                try:
+                    root, trailing_err = _parse_multistatus_xml(resp.text)
+                except ET.ParseError as exc:
+                    if not cur_rel:
+                        raise ProviderError(f"Invalid WebDAV XML on root folder: {exc}") from exc
+                    state.add_event("WARN", f"Skipped unreadable folder '{target_path}' (malformed response: {exc})")
+                    queue.pop(0)
+                    state.set_meta(cursor_key, json.dumps(queue)) if queue else state.delete_meta(cursor_key)
+                    continue
+
+                if trailing_err:
+                    state.add_event(
+                        "WARN",
+                        f"Skipped locked/protected folder '{target_path}' ({trailing_err} — e.g. OneDrive Personal Vault).",
+                    )
                 for response_el in root:
                     if _strip_ns(response_el.tag) != "response":
                         continue

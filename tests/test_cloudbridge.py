@@ -1047,6 +1047,55 @@ class UniversalCloudBridgeTests(unittest.TestCase):
         self.assertEqual(summary2["counts"]["skipped"], 1)  # notes.gdoc skipped cleanly!
         self.assertEqual((out_dir / "Photos" / "holiday.jpg").read_bytes(), payload)
 
+    def test_webdav_scan_skips_locked_personal_vault_trailing_error(self) -> None:
+        from cloudbridge.providers.webdav import WebDAVProvider
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            p = urllib.parse.unquote(req.url.path)
+            if p == "/":
+                xml = (
+                    '<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:">'
+                    '<D:response><D:href>/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+                    '<D:response><D:href>/Personlig%20boks/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+                    '<D:response><D:href>/Docs/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+                    '</D:multistatus>'
+                )
+                return httpx.Response(207, text=xml)
+            if p.rstrip("/") == "/Personlig boks":
+                # Exact Go x/net/webdav + OneDrive Personal Vault error payload
+                xml = (
+                    '<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:">'
+                    '<D:response><D:href>/Personlig%20boks/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+                    '</D:multistatus>Internal Server Error'
+                )
+                return httpx.Response(207, text=xml)
+            if p.rstrip("/") == "/Docs":
+                xml = (
+                    '<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:">'
+                    '<D:response><D:href>/Docs/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+                    '<D:response><D:href>/Docs/hello.txt</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>42</D:getcontentlength></D:prop></D:propstat></D:response>'
+                    '</D:multistatus>'
+                )
+                return httpx.Response(207, text=xml)
+            return httpx.Response(404)
+
+        st = StateStore(self.root / "vault_test.db")
+        self.addCleanup(st.close)
+
+        async def _run() -> None:
+            client = httpx.AsyncClient(transport=httpx.MockTransport(_handler))
+            dav = WebDAVProvider({"base_url": "http://127.0.0.1:9999"}, st, http_client=client)
+            try:
+                stats = await dav.scan(st)
+                self.assertEqual(stats.files_added, 1)
+                self.assertEqual(st.get_summary()["total_files"], 1)
+                events = st.get_recent_events(limit=10)
+                self.assertTrue(any("Personlig boks" in e["message"] and e["level"] == "WARN" for e in events))
+            finally:
+                await client.aclose()
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

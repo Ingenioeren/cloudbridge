@@ -1,3 +1,3 @@
 """CloudBridge: Universal, resumable, zero-disk-footprint any-to-any cloud drive migration service."""
 
-__version__ = "2.5.0"
+__version__ = "2.5.1"

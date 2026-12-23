@@ -7,6 +7,7 @@ import datetime
 import mimetypes
 import os
 import platform
+import re
 import shutil
 import string
 import time
@@ -109,6 +110,22 @@ def _measure_drivefs_cache_bytes() -> int:
     except OSError:
         return 0
     return total
+
+
+_WIN_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _safe_name(name: str) -> str:
+    """Sanitize characters disallowed on Windows filesystems so cloud filenames never fail on NTFS/DriveFS."""
+    if os.name != "nt":
+        return name
+    cleaned = _WIN_BAD_CHARS.sub("_", name).rstrip(" .")
+    return cleaned or "_"
+
+
+def _safe_rel_path(rel_path: str) -> Path:
+    parts = [_safe_name(seg) for seg in rel_path.strip("/").split("/") if seg and seg not in (".", "..")]
+    return Path(*parts) if parts else Path()
 
 
 def _iso_from_ts(ts: float) -> str:
@@ -324,17 +341,21 @@ class GDriveDesktopProvider(StorageProvider):
 
     async def ensure_root(self, root_path: str) -> str:
         mp = self._resolve_mount()
-        target = (mp / root_path.strip("/")) if root_path.strip("/") else mp
+        target = (mp / _safe_rel_path(root_path)) if root_path.strip("/") else mp
         target.mkdir(parents=True, exist_ok=True)
         return str(target)
 
     async def ensure_folder(self, rel_folder_path: str, dest_root_id: str) -> str:
-        target = Path(dest_root_id) / rel_folder_path.strip("/") if rel_folder_path.strip("/") else Path(dest_root_id)
+        target = (
+            Path(dest_root_id) / _safe_rel_path(rel_folder_path)
+            if rel_folder_path.strip("/")
+            else Path(dest_root_id)
+        )
         target.mkdir(parents=True, exist_ok=True)
         return str(target)
 
     async def find_existing(self, *, parent_id: str, rel_path: str, record: FileRecord) -> Optional[str]:
-        dest = Path(parent_id) / record.name
+        dest = Path(parent_id) / _safe_name(record.name)
         try:
             if dest.exists() and dest.is_file() and dest.stat().st_size == record.size:
                 return str(dest)
@@ -343,7 +364,7 @@ class GDriveDesktopProvider(StorageProvider):
         return None
 
     async def upload_empty(self, *, parent_id: str, rel_path: str, record: FileRecord) -> str:
-        dest = Path(parent_id) / record.name
+        dest = Path(parent_id) / _safe_name(record.name)
         dest.write_bytes(b"")
         mtime = _ts_from_iso(record.modified_time)
         if mtime:
@@ -363,7 +384,7 @@ class GDriveDesktopProvider(StorageProvider):
         chunks: AsyncIterator[bytes],
     ) -> str:
         await self._wait_for_cache_headroom(total_size)
-        dest = Path(parent_id) / record.name
+        dest = Path(parent_id) / _safe_name(record.name)
 
         # Stream chunks directly to Google Drive for Desktop virtual file (bounded RAM!)
         fh = dest.open("wb")
