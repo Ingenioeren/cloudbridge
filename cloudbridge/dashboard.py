@@ -1351,8 +1351,7 @@ function copyText(txt, label='Copied!') {
   }
 }
 function copyChip(val) {
-  const jsSafe = esc(String(val).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-  return `<span class="copy-chip" onclick="copyText('${jsSafe}', 'Copied to clipboard!')" title="Click to copy">${esc(val)} ⧉</span>`;
+  return `<span class="copy-chip" data-copy="${esc(val)}" onclick="copyText(this.dataset.copy, 'Copied to clipboard!')" title="Click to copy">${esc(val)} ⧉</span>`;
 }
 
 function getProviderWizardSteps(pkey, roleKey) {
@@ -1414,7 +1413,7 @@ function getProviderWizardSteps(pkey, roleKey) {
       `Paste your WebDAV Base URL (e.g. <code>https://cloud.example.com/remote.php/dav/files/alice</code>), username, and app password below, then click <strong>Save &amp; Verify Connection</strong>.`
     ],
     local: [
-      `Choose any local folder, external USB drive (e.g. ${copyChip('D:\\CloudBackup')}), or mapped NAS/SMB share (e.g. ${copyChip('\\\\NAS\\Backups')}).`,
+      `Choose any local folder, external USB drive (e.g. ${copyChip('D:\\\\CloudBackup')}), or mapped NAS/SMB share (e.g. ${copyChip('\\\\\\\\NAS\\\\Backups')}).`,
       `Paste the folder path below and click <strong>Save &amp; Verify Connection</strong>.`
     ],
     rclone: [
