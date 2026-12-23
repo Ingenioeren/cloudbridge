@@ -845,7 +845,14 @@ class UniversalCloudBridgeTests(unittest.TestCase):
         self.assertEqual(reloaded.providers["gdrive"]["client_secret"], "SUPER_SECRET_XYZ")
         self.assertEqual(reloaded.chunk_size_mb, 4)
 
-        # 4. Verify connection check via API
+        # 4. Verify both full and per-role (wizard step) connection checks via API
+        r_chk_src = tc.post("/api/check/source")
+        self.assertEqual(r_chk_src.status_code, 200)
+        self.assertTrue(r_chk_src.get_json()["ok"])
+        r_chk_dst = tc.post("/api/check/destination")
+        self.assertEqual(r_chk_dst.status_code, 200)
+        self.assertTrue(r_chk_dst.get_json()["ok"])
+
         r_chk = tc.post("/api/check")
         self.assertEqual(r_chk.status_code, 200)
         chk = r_chk.get_json()

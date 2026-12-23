@@ -300,6 +300,67 @@ WEB_UI_HTML = """<!DOCTYPE html>
   .log-box { max-height: 240px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.79rem; }
   .log-line { padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
   .lvl-INFO { color: #93c5fd; } .lvl-WARN { color: #fcd34d; } .lvl-ERROR { color: #fca5a5; }
+
+  /* Guided Connection Setup Wizard Modal */
+  .wiz-backdrop {
+    position: fixed; inset: 0; z-index: 80; display: none; align-items: center; justify-content: center;
+    background: rgba(3, 7, 18, 0.78); backdrop-filter: blur(8px); padding: 18px;
+  }
+  .wiz-backdrop.open { display: flex; animation: fadeIn .18s ease; }
+  .wiz-modal {
+    width: 100%; max-width: 820px; max-height: 92vh; overflow-y: auto;
+    background: linear-gradient(160deg, #111b33, #0b1224);
+    border: 1px solid rgba(96, 165, 250, 0.35); border-radius: 18px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65); padding: 24px 26px;
+  }
+  .wiz-stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 20px; }
+  .wiz-step-pill {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); font-size: 0.8rem;
+    font-weight: 600; color: var(--muted); cursor: pointer; transition: .15s;
+  }
+  .wiz-step-pill.active { border-color: var(--accent-bright); color: #fff; background: rgba(59, 130, 246, 0.18); }
+  .wiz-step-pill.done { border-color: rgba(34, 197, 94, 0.45); color: #86efac; background: rgba(20, 83, 45, 0.2); }
+  .wiz-num {
+    width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+    font-size: 0.74rem; background: var(--card2); border: 1px solid var(--border-strong);
+  }
+  .wiz-step-pill.active .wiz-num { background: var(--accent); border-color: var(--accent-bright); color: #fff; }
+  .wiz-step-pill.done .wiz-num { background: var(--ok); border-color: #4ade80; color: #052e16; }
+
+  .wiz-guide-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 16px; }
+  .wiz-instruction {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: rgba(15, 23, 42, 0.68); border: 1px solid var(--border);
+    border-radius: 11px; padding: 11px 14px; font-size: 0.85rem; color: #cbd5e1;
+  }
+  .wiz-instruction .inum {
+    width: 24px; height: 24px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center;
+    background: rgba(59, 130, 246, 0.18); color: #93c5fd; font-weight: 700; font-size: 0.78rem; margin-top: 1px;
+  }
+  .wiz-instruction a.deep-link {
+    display: inline-flex; align-items: center; gap: 5px; margin-top: 6px;
+    padding: 5px 11px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; text-decoration: none;
+    background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(96, 165, 250, 0.45); color: #93c5fd;
+  }
+  .wiz-instruction a.deep-link:hover { background: rgba(59, 130, 246, 0.28); color: #fff; }
+  .copy-chip {
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem;
+    padding: 2px 8px; border-radius: 6px; margin: 0 2px;
+    background: rgba(7, 11, 20, 0.9); border: 1px solid rgba(96, 165, 250, 0.45); color: #e2e8f0;
+  }
+  .copy-chip:hover { border-color: #93c5fd; color: #fff; }
+  .wiz-form-box {
+    background: rgba(7, 11, 20, 0.55); border: 1px solid var(--border-strong);
+    border-radius: 12px; padding: 15px 16px; margin-top: 12px;
+  }
+  .wiz-footer {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);
+  }
+  .wiz-verify-box { margin-top: 12px; font-size: 0.84rem; }
+  @media (max-width: 680px) { .wiz-stepper { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
@@ -324,6 +385,7 @@ WEB_UI_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="actions">
+      <button class="primary sm" id="openWizardHeaderBtn" onclick="openWizard()" title="Step-by-step walkthrough to connect your cloud drives">✦ Setup Wizard</button>
       <button class="ghost sm" id="guideToggleBtn" onclick="toggleGuide()" title="Show or hide the first-time setup checklist">? Guide</button>
       <button id="scanBtn" onclick="doPost('/api/scan')">Scan Source</button>
       <button id="startBtn" class="success" onclick="doPost('/api/start')">Start Migration</button>
@@ -356,7 +418,10 @@ WEB_UI_HTML = """<!DOCTYPE html>
             <span class="micro-pill">🔒 Credentials stay 100% on your PC</span>
           </div>
         </div>
-        <button class="ghost sm" onclick="dismissGuide()">Hide Guide</button>
+        <div class="actions">
+          <button class="primary sm" onclick="openWizard()">✦ Guided Setup Wizard</button>
+          <button class="ghost sm" onclick="dismissGuide()">Hide Guide</button>
+        </div>
       </div>
       <div class="steps-grid" id="onboardingSteps"></div>
     </div>
@@ -437,7 +502,8 @@ WEB_UI_HTML = """<!DOCTYPE html>
           <div class="hint">Choose a quick preset or mix any of the 13 built-in cloud providers (plus 70+ via rclone).</div>
         </div>
         <div class="actions">
-          <button class="primary" onclick="saveSetup()">Save Configuration</button>
+          <button class="primary" onclick="openWizard()">✦ Guided Connection Wizard</button>
+          <button onclick="saveSetup()">Save Configuration</button>
           <button onclick="testConnections()">Test Both Connections</button>
           <button class="success" id="goDashBtn" onclick="switchTab('dashboard')" style="display:none;">Ready — Go to Dashboard →</button>
         </div>
@@ -536,6 +602,23 @@ WEB_UI_HTML = """<!DOCTYPE html>
 </div>
 
 <div id="toast" class="toast"></div>
+
+<!-- ==================== GUIDED CONNECTION SETUP WIZARD MODAL ==================== -->
+<div id="wizBackdrop" class="wiz-backdrop" onclick="if(event.target===this) closeWizard()">
+  <div class="wiz-modal" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+    <div class="row-between" style="margin-bottom:4px;">
+      <div>
+        <h2 id="wizTitle" style="margin:0; font-size:1.18rem;">Cloud Connection Setup Wizard</h2>
+        <div class="hint" id="wizSubtitle">Step-by-step walkthrough to connect your Source and Destination drives safely.</div>
+      </div>
+      <button class="ghost sm" onclick="closeWizard()">✕ Close</button>
+    </div>
+
+    <div class="wiz-stepper" id="wizStepper"></div>
+    <div id="wizBody"></div>
+    <div class="wiz-footer" id="wizFooter"></div>
+  </div>
+</div>
 
 <script>
 let CONFIG = null;
@@ -1074,7 +1157,7 @@ function renderOnboarding(d) {
         <div class="step-top"><span class="step-num">✓</span><span class="step-title">Choose Your Route</span></div>
         <div class="step-desc" style="margin-top:6px;"><strong>${esc(srcName)}</strong> → <strong>${esc(dstName)}</strong></div>
       </div>
-      <button class="sm" onclick="switchTab('setup')">Change Drives</button>
+      <button class="sm" onclick="openWizard(1)">Change Drives</button>
     </div>
 
     <div class="${stepClass(2, bothReady)}">
@@ -1086,7 +1169,7 @@ function renderOnboarding(d) {
             : `<div><strong>From:</strong> ${esc(rdSrc.reason)}</div><div><strong>To:</strong> ${esc(rdDst.reason)}</div>`}
         </div>
       </div>
-      <button class="sm ${activeIdx === 2 ? 'primary' : ''}" onclick="switchTab('setup')">${bothReady ? 'Review Setup' : 'Open Setup Wizard →'}</button>
+      <button class="sm ${activeIdx === 2 ? 'primary' : ''}" onclick="openWizard(${!rdSrc.ready ? 2 : 3})">${bothReady ? 'Review Connections' : 'Guided Connection Setup →'}</button>
     </div>
 
     <div class="${stepClass(3, scanned)}">
@@ -1249,9 +1332,553 @@ async function refreshStatus() {
 
     renderOnboarding(d);
     updateOAuthBoxes();
+    refreshWizardLive();
   } catch (e) {
     document.getElementById('statusMsg').textContent = 'Reconnecting to local CloudBridge service...';
   }
+}
+
+// ==================== INTERACTIVE 4-STEP GUIDED CONNECTION WIZARD ====================
+let WIZ_OPEN = false;
+let WIZ_STEP = 1;
+let WIZ_VERIFY_STATE = { source: null, destination: null };
+
+function copyText(txt, label='Copied!') {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => toast(label));
+  } else {
+    toast(txt);
+  }
+}
+function copyChip(val) {
+  const jsSafe = esc(String(val).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+  return `<span class="copy-chip" onclick="copyText('${jsSafe}', 'Copied to clipboard!')" title="Click to copy">${esc(val)} ⧉</span>`;
+}
+
+function getProviderWizardSteps(pkey, roleKey) {
+  const isDest = roleKey === 'destination';
+  const map = {
+    onedrive: [
+      `Open the Microsoft Azure App Registrations page and click <strong>New registration</strong>.<br/><a class="deep-link" href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank">Open Azure App Registrations ↗</a>`,
+      `Set <strong>Name</strong> to ${copyChip('CloudBridge')}, choose <strong>Accounts in any organizational directory and personal Microsoft accounts</strong>, leave Redirect URI blank, and click <strong>Register</strong>.`,
+      `In the left menu click <strong>Authentication</strong> → scroll to <strong>Advanced settings</strong> → switch <strong>Allow public client flows</strong> to <strong>Yes</strong> → click <strong>Save</strong>.`,
+      `Open <strong>Overview</strong>, copy your <strong>Application (client) ID</strong>, paste it below, and click <strong>Connect Microsoft OneDrive</strong>. ${isDest ? '(Requests Read/Write because OneDrive is your destination.)' : '(Read-only — CloudBridge will never alter your OneDrive files.)'}`
+    ],
+    gdrive: [
+      `Create a free Google Cloud project (name it ${copyChip('CloudBridge')}).<br/><a class="deep-link" href="https://console.cloud.google.com/projectcreate" target="_blank">Create Google Cloud Project ↗</a>`,
+      `With that project selected at the top, enable the <strong>Google Drive API</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Enable Google Drive API ↗</a>`,
+      `Open <strong>OAuth consent screen / Audience</strong>, choose <strong>External</strong> (Testing mode is free — no verification required), and add <strong>your own Gmail address under Test users</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">Open OAuth Consent Screen ↗</a>`,
+      `Open <strong>Credentials</strong> → click <strong>+ Create Credentials → OAuth client ID</strong> → Application type: <strong>Desktop app</strong> → click <strong>Download JSON</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials" target="_blank">Open Credentials Page ↗</a>`,
+      `Upload your downloaded <code>credentials.json</code> file below, then click <strong>Connect Google Drive</strong>!`
+    ],
+    dropbox: [
+      `Create a free Dropbox App: choose <strong>Scoped access</strong> → <strong>Full Dropbox</strong> → name it ${copyChip('CloudBridge')}.<br/><a class="deep-link" href="https://www.dropbox.com/developers/apps/create" target="_blank">Open Dropbox App Console ↗</a>`,
+      `Open the <strong>Permissions</strong> tab → check <code>account_info.read</code>, <code>files.metadata.read</code>, <code>files.content.read</code>${isDest ? ', <code>files.metadata.write</code>, <code>files.content.write</code>' : ''} → click <strong>Submit</strong>.`,
+      `Open the <strong>Settings</strong> tab → under <strong>OAuth 2 → Redirect URIs</strong>, add ${copyChip('http://127.0.0.1:53682/callback')}.`,
+      `Copy your <strong>App key</strong>, paste it below, and click <strong>Connect Dropbox</strong>!`
+    ],
+    protondrive: [
+      `If prompted below, click <strong>Download &amp; Install Engine</strong> once — this installs the open-source rclone OpenPGP/SRP engine locally so Proton Drive stays end-to-end encrypted with zero temp disk.`,
+      `Enter your <strong>Proton email</strong> and <strong>password</strong> below. If your Proton account uses 2FA, enter your current 6-digit authenticator code (and Mailbox Password only if you have a two-password account).`,
+      `Click <strong>Save &amp; Verify Connection</strong> to confirm CloudBridge can access your encrypted Proton Drive.`
+    ],
+    jottacloud: [
+      `If prompted below, click <strong>Download &amp; Install Engine</strong> once (one-time ~20 MB local download).`,
+      `Open Jottacloud Security Settings, scroll to <strong>Personal Login Token</strong>, and click <strong>Generate</strong>.<br/><a class="deep-link" href="https://www.jottacloud.com/web/secure" target="_blank">Open Jottacloud Security Settings ↗</a>`,
+      `Paste that one-time token below and click <strong>Save &amp; Verify Connection</strong> — CloudBridge automatically trades it for a long-lived refresh token.`
+    ],
+    pcloud: [
+      `Create an app in the pCloud Developer Console and set Redirect URI to ${copyChip('http://127.0.0.1:53682/callback')}.<br/><a class="deep-link" href="https://docs.pcloud.com/my_apps/" target="_blank">Open pCloud Developer Console ↗</a>`,
+      `Choose your pCloud data center region (<strong>United States</strong> or <strong>Europe</strong>), paste your <strong>Client ID</strong> &amp; <strong>Client Secret</strong> below, and click <strong>Connect pCloud</strong>.`
+    ],
+    box: [
+      `In Box Developer Console, create a <strong>Custom App → User Authentication (OAuth 2.0)</strong>.<br/><a class="deep-link" href="https://app.box.com/developers/console" target="_blank">Open Box Developer Console ↗</a>`,
+      `In <strong>Configuration</strong>, set Redirect URI to ${copyChip('http://127.0.0.1:53682/callback')} and enable <strong>Read and write all files and folders</strong>.`,
+      `Copy <strong>Client ID</strong> and <strong>Client Secret</strong> below, then click <strong>Connect Box</strong>.`
+    ],
+    mega: [
+      `If prompted below, click <strong>Download &amp; Install Engine</strong> once.`,
+      `Enter your <strong>MEGA email</strong> and <strong>password</strong> below, then click <strong>Save &amp; Verify Connection</strong>.`
+    ],
+    icloud: [
+      `If prompted below, click <strong>Download &amp; Install Engine</strong> once.`,
+      `Enter your <strong>Apple ID</strong>, <strong>password</strong>, and optional <strong>trust token</strong> below, then click <strong>Save &amp; Verify Connection</strong>.`
+    ],
+    s3: [
+      `Create an S3 bucket and an API Access Key ID + Secret Access Key with read/write access on AWS S3, Backblaze B2, Cloudflare R2, Wasabi, or MinIO.`,
+      `For AWS S3 leave <strong>Endpoint URL</strong> empty; for Backblaze B2 / Cloudflare R2 / Wasabi paste your regional S3 endpoint URL below.`,
+      `Click <strong>Save &amp; Verify Connection</strong> to confirm bucket access.`
+    ],
+    webdav: [
+      `Generate an <strong>App Password</strong> in your provider's security settings (Nextcloud, ownCloud, Koofr, Synology NAS, or Hetzner Storage Box).`,
+      `Paste your WebDAV Base URL (e.g. <code>https://cloud.example.com/remote.php/dav/files/alice</code>), username, and app password below, then click <strong>Save &amp; Verify Connection</strong>.`
+    ],
+    local: [
+      `Choose any local folder, external USB drive (e.g. ${copyChip('D:\\CloudBackup')}), or mapped NAS/SMB share (e.g. ${copyChip('\\\\NAS\\Backups')}).`,
+      `Paste the folder path below and click <strong>Save &amp; Verify Connection</strong>.`
+    ],
+    rclone: [
+      `If prompted below, click <strong>Download &amp; Install Engine</strong> once.`,
+      `Enter an existing rclone <strong>Remote Name</strong> OR enter any of 70+ rclone <strong>Backend Types</strong> (e.g. ${copyChip('koofr')}, ${copyChip('yandex')}, ${copyChip('filen')}, ${copyChip('storj')}, ${copyChip('sftp')}) plus <code>key=value</code> options, then click <strong>Save &amp; Verify Connection</strong>.`
+    ]
+  };
+  return map[pkey] || ['Fill in the credentials below and click Save &amp; Verify Connection.'];
+}
+
+function openWizard(requestedStep=null) {
+  if (!CONFIG) return;
+  WIZ_OPEN = true;
+  if (requestedStep !== null) {
+    WIZ_STEP = requestedStep;
+  } else {
+    const rdSrc = LAST_STATUS?.readiness?.source?.ready;
+    const rdDst = LAST_STATUS?.readiness?.destination?.ready;
+    if (!rdSrc) WIZ_STEP = 1;
+    else if (!rdDst) WIZ_STEP = 3;
+    else WIZ_STEP = 4;
+  }
+  document.getElementById('wizBackdrop').classList.add('open');
+  renderWizard();
+}
+
+function closeWizard() {
+  WIZ_OPEN = false;
+  document.getElementById('wizBackdrop').classList.remove('open');
+}
+
+function renderWizardStepper() {
+  const rdSrc = !!LAST_STATUS?.readiness?.source?.ready;
+  const rdDst = !!LAST_STATUS?.readiness?.destination?.ready;
+  const steps = [
+    { n: 1, label: 'Choose Clouds', done: true },
+    { n: 2, label: 'Connect Source', done: rdSrc },
+    { n: 3, label: 'Connect Dest', done: rdDst },
+    { n: 4, label: 'Verify & Scan', done: rdSrc && rdDst && !!(LAST_STATUS?.summary?.last_scan_completed_at) }
+  ];
+  document.getElementById('wizStepper').innerHTML = steps.map(st => {
+    const cls = WIZ_STEP === st.n ? 'wiz-step-pill active' : (st.done ? 'wiz-step-pill done' : 'wiz-step-pill');
+    return `<div class="${cls}" onclick="goWizardStep(${st.n})"><span class="wiz-num">${st.done && WIZ_STEP !== st.n ? '✓' : st.n}</span><span>${st.label}</span></div>`;
+  }).join('');
+}
+
+async function goWizardStep(step) {
+  if (WIZ_STEP === 1) await saveWizardRoute();
+  if (WIZ_STEP === 2) await saveWizardProvider('source', true);
+  if (WIZ_STEP === 3) await saveWizardProvider('destination', true);
+  WIZ_STEP = step;
+  renderWizard();
+}
+
+function renderWizardProviderFields(pkey) {
+  const p = CONFIG.providers[pkey] || {};
+  if (pkey === 'onedrive') {
+    return `
+      <label>Microsoft Application (client) ID</label>
+      <input type="text" data-wiz-prov="onedrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+      <label>Account Type / Tenant (keep "common" for Personal + Work/School)</label>
+      <input type="text" data-wiz-prov="onedrive" data-wiz-field="tenant" value="${esc(p.tenant || 'common')}" />`;
+  }
+  if (pkey === 'gdrive') {
+    return `
+      <label>Upload Google OAuth credentials.json</label>
+      <div class="upload-drop">
+        <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Choose the downloaded <code>credentials.json</code> file'}</span>
+        <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
+      </div>
+      <details class="help-box" style="margin-top:8px;"><summary>Or enter Client ID &amp; Secret manually</summary>
+        <label>Client ID</label>
+        <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
+        <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
+        <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'GOCSPX-...'}" />
+      </details>`;
+  }
+  if (pkey === 'dropbox') {
+    return `
+      <label>Dropbox App Key</label>
+      <input type="text" data-wiz-prov="dropbox" data-wiz-field="app_key" value="${esc(p.app_key || '')}" placeholder="Paste Dropbox App key" />
+      <label>Dropbox App Secret (optional with PKCE) ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-wiz-prov="dropbox" data-wiz-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />`;
+  }
+  if (pkey === 'protondrive') {
+    return `
+      <label>Proton Email</label>
+      <input type="text" data-wiz-prov="protondrive" data-wiz-field="username" value="${esc(p.username || '')}" placeholder="you@proton.me" />
+      <label>Proton Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-wiz-prov="protondrive" data-wiz-field="password" value="" placeholder="${p.has_password ? '•••••••• (saved)' : 'Account password'}" />
+      <div class="grid-2">
+        <div><label>2FA TOTP Code (optional)</label><input type="text" data-wiz-prov="protondrive" data-wiz-field="otp_2fa" value="${esc(p.otp_2fa || '')}" placeholder="6-digit code" /></div>
+        <div><label>Mailbox Password (optional)</label><input type="password" data-wiz-prov="protondrive" data-wiz-field="mailbox_password" value="" placeholder="Only for 2-password accounts" /></div>
+      </div>`;
+  }
+  if (pkey === 'jottacloud') {
+    return `
+      <label>Jottacloud Personal Login Token ${p.has_login_token ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-wiz-prov="jottacloud" data-wiz-field="login_token" value="" placeholder="${p.has_login_token ? '•••••••• (saved)' : 'Paste token from jottacloud.com/web/secure'}" />
+      <div class="grid-2">
+        <div><label>Device (optional)</label><input type="text" data-wiz-prov="jottacloud" data-wiz-field="device" value="${esc(p.device || '')}" placeholder="Jotta (default)" /></div>
+        <div><label>Mountpoint (optional)</label><input type="text" data-wiz-prov="jottacloud" data-wiz-field="mountpoint" value="${esc(p.mountpoint || '')}" placeholder="Archive (default)" /></div>
+      </div>`;
+  }
+  if (pkey === 'pcloud') {
+    return `
+      <label>Data Center Region</label>
+      <select data-wiz-prov="pcloud" data-wiz-field="region">
+        <option value="us" ${(p.region || 'us') === 'us' ? 'selected' : ''}>United States (api.pcloud.com)</option>
+        <option value="eu" ${(p.region || '') === 'eu' ? 'selected' : ''}>Europe (eapi.pcloud.com)</option>
+      </select>
+      <div class="grid-2">
+        <div><label>Client ID</label><input type="text" data-wiz-prov="pcloud" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
+        <div><label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="pcloud" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
+      </div>`;
+  }
+  if (pkey === 'box') {
+    return `
+      <div class="grid-2">
+        <div><label>Box Client ID</label><input type="text" data-wiz-prov="box" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
+        <div><label>Box Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="box" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
+      </div>`;
+  }
+  if (pkey === 'mega') {
+    return `
+      <div class="grid-2">
+        <div><label>MEGA Email</label><input type="text" data-wiz-prov="mega" data-wiz-field="username" value="${esc(p.username || '')}" /></div>
+        <div><label>MEGA Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="mega" data-wiz-field="password" value="" placeholder="${p.has_password ? '••••••••' : ''}" /></div>
+      </div>`;
+  }
+  if (pkey === 'icloud') {
+    return `
+      <label>Apple ID</label><input type="text" data-wiz-prov="icloud" data-wiz-field="apple_id" value="${esc(p.apple_id || '')}" />
+      <div class="grid-2">
+        <div><label>Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="icloud" data-wiz-field="password" value="" /></div>
+        <div><label>Trust Token (optional)</label><input type="password" data-wiz-prov="icloud" data-wiz-field="trust_token" value="" /></div>
+      </div>`;
+  }
+  if (pkey === 's3') {
+    return `
+      <div class="grid-2">
+        <div><label>Endpoint URL (blank for AWS S3)</label><input type="text" data-wiz-prov="s3" data-wiz-field="endpoint_url" value="${esc(p.endpoint_url || '')}" placeholder="https://s3.us-west-004.backblazeb2.com" /></div>
+        <div><label>Bucket Name</label><input type="text" data-wiz-prov="s3" data-wiz-field="bucket" value="${esc(p.bucket || '')}" /></div>
+      </div>
+      <div class="grid-2">
+        <div><label>Region</label><input type="text" data-wiz-prov="s3" data-wiz-field="region" value="${esc(p.region || 'us-east-1')}" /></div>
+        <div><label>Access Key ID</label><input type="text" data-wiz-prov="s3" data-wiz-field="access_key_id" value="${esc(p.access_key_id || '')}" /></div>
+      </div>
+      <label>Secret Access Key ${p.has_secret_access_key ? '<span class="ok-text">(saved)</span>' : ''}</label>
+      <input type="password" data-wiz-prov="s3" data-wiz-field="secret_access_key" value="" placeholder="${p.has_secret_access_key ? '••••••••' : ''}" />`;
+  }
+  if (pkey === 'webdav') {
+    return `
+      <label>WebDAV Base URL</label><input type="text" data-wiz-prov="webdav" data-wiz-field="base_url" value="${esc(p.base_url || '')}" placeholder="https://cloud.example.com/remote.php/dav/files/alice" />
+      <div class="grid-2">
+        <div><label>Username</label><input type="text" data-wiz-prov="webdav" data-wiz-field="username" value="${esc(p.username || '')}" /></div>
+        <div><label>App Password ${p.has_password ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="webdav" data-wiz-field="password" value="" /></div>
+      </div>`;
+  }
+  if (pkey === 'local') {
+    return `<label>Local / External Drive / NAS Path</label><input type="text" data-wiz-prov="local" data-wiz-field="base_path" value="${esc(p.base_path || '')}" placeholder="D:\\CloudBackup" />`;
+  }
+  return `
+    <div class="grid-2">
+      <div><label>Existing rclone Remote Name</label><input type="text" data-wiz-prov="rclone" data-wiz-field="remote_name" value="${esc(p.remote_name || '')}" placeholder="e.g. my_koofr" /></div>
+      <div><label>OR Backend Type</label><input type="text" data-wiz-prov="rclone" data-wiz-field="backend_type" value="${esc(p.backend_type || '')}" placeholder="e.g. koofr, yandex, sftp" /></div>
+    </div>
+    <label>Backend Options (key=value per line)</label>
+    <textarea data-wiz-prov="rclone" data-wiz-field="options">${esc(p.options || '')}</textarea>`;
+}
+
+function renderWizard() {
+  if (!WIZ_OPEN || !CONFIG) return;
+  renderWizardStepper();
+
+  const body = document.getElementById('wizBody');
+  const footer = document.getElementById('wizFooter');
+  const optsHtml = CONFIG.provider_catalog.map(p => `<option value="${esc(p.key)}">${esc(p.name)}</option>`).join('');
+
+  if (WIZ_STEP === 1) {
+    document.getElementById('wizSubtitle').textContent = 'Step 1 of 4 — Select which cloud drive you are leaving and where your files should go.';
+    body.innerHTML = `
+      <div class="presets">
+        <button class="preset-chip" onclick="wizPreset('onedrive','gdrive',700)">OneDrive → Google Drive</button>
+        <button class="preset-chip" onclick="wizPreset('onedrive','protondrive',0)">OneDrive → Proton Drive</button>
+        <button class="preset-chip" onclick="wizPreset('gdrive','jottacloud',0)">Google Drive → Jottacloud</button>
+        <button class="preset-chip" onclick="wizPreset('dropbox','gdrive',700)">Dropbox → Google Drive</button>
+        <button class="preset-chip" onclick="wizPreset('onedrive','pcloud',0)">OneDrive → pCloud</button>
+        <button class="preset-chip" onclick="wizPreset('onedrive','local',0)">OneDrive → External / NAS</button>
+      </div>
+      <div class="wiz-form-box">
+        <div class="grid-2">
+          <div>
+            <label>Source Drive (Copy FROM)</label>
+            <select id="wizSrcProv">${optsHtml}</select>
+            <label>Source Subfolder (optional)</label>
+            <input type="text" id="wizSrcPath" value="${esc(CONFIG.source.path || '')}" placeholder="Leave blank for entire drive" />
+          </div>
+          <div>
+            <label>Destination Drive (Copy TO)</label>
+            <select id="wizDstProv">${optsHtml}</select>
+            <label>Destination Folder (optional)</label>
+            <input type="text" id="wizDstPath" value="${esc(CONFIG.destination.path || '')}" placeholder="e.g. CloudBridge Migration" />
+          </div>
+        </div>
+      </div>`;
+    document.getElementById('wizSrcProv').value = CONFIG.source.provider;
+    document.getElementById('wizDstProv').value = CONFIG.destination.provider;
+    footer.innerHTML = `
+      <button class="ghost" onclick="closeWizard()">Cancel</button>
+      <button class="primary" onclick="goWizardStep(2)">Next: Connect Source Drive →</button>`;
+    return;
+  }
+
+  if (WIZ_STEP === 2 || WIZ_STEP === 3) {
+    const roleKey = WIZ_STEP === 2 ? 'source' : 'destination';
+    const roleTitle = WIZ_STEP === 2 ? 'Source' : 'Destination';
+    const pkey = roleKey === 'source' ? CONFIG.source.provider : CONFIG.destination.provider;
+    const meta = CONFIG.provider_catalog.find(x => x.key === pkey) || { name: pkey, auth_mode: 'none', uses_rclone: false };
+    const isOauth = meta.auth_mode.startsWith('oauth');
+    const connected = !!LAST_STATUS?.auth_connected?.[pkey];
+    const rc = LAST_STATUS?.rclone || CONFIG?.rclone || { installed: false };
+    const steps = getProviderWizardSteps(pkey, roleKey);
+
+    document.getElementById('wizSubtitle').textContent = `Step ${WIZ_STEP} of 4 — Follow these steps to connect your ${roleTitle} (${meta.name}).`;
+
+    const rcHtml = meta.uses_rclone && !rc.installed
+      ? `<div class="auth-box" style="margin-bottom:12px;">
+           <div class="row-between" style="margin-bottom:4px;">
+             <strong>Required One-Time Bridge Engine</strong>
+             <button class="primary sm" onclick="wizInstallRclone(this)">Download &amp; Install Engine (~20 MB)</button>
+           </div>
+           <div class="hint" style="margin:0;">Downloads the official open-source rclone engine into CloudBridge's local folder so ${esc(meta.name)} can stream encrypted files with zero disk buffering.</div>
+         </div>`
+      : (meta.uses_rclone ? `<div class="hint ok-text" style="margin-bottom:8px;">✓ Encrypted bridge engine installed (${esc(rc.version || 'ready')})</div>` : '');
+
+    body.innerHTML = `
+      <div class="wiz-guide-list">
+        ${steps.map((html, idx) => `<div class="wiz-instruction"><span class="inum">${idx + 1}</span><div>${html}</div></div>`).join('')}
+      </div>
+      ${rcHtml}
+      <div class="wiz-form-box">
+        ${renderWizardProviderFields(pkey)}
+        <div class="actions" style="margin-top:14px;">
+          ${isOauth
+            ? `<button class="primary" onclick="wizConnectOAuth('${roleKey}', '${pkey}')">${connected ? 'Reconnect ' + esc(meta.name) : 'Save & Connect ' + esc(meta.name)}</button>`
+            : `<button class="primary" onclick="wizSaveAndVerify('${roleKey}')">Save &amp; Verify ${esc(meta.name)}</button>`}
+          <button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>
+        </div>
+        <div id="wizOAuthLive"></div>
+        <div id="wizVerifyOut" class="wiz-verify-box"></div>
+      </div>`;
+
+    const nextLabel = WIZ_STEP === 2 ? 'Next: Connect Destination Drive →' : 'Next: Review & Launch →';
+    footer.innerHTML = `
+      <button onclick="goWizardStep(${WIZ_STEP - 1})">← Back</button>
+      <button class="primary" onclick="goWizardStep(${WIZ_STEP + 1})">${nextLabel}</button>`;
+    refreshWizardLive();
+    return;
+  }
+
+  // Step 4: Review & Launch
+  document.getElementById('wizSubtitle').textContent = 'Step 4 of 4 — Confirm both connections and run a safe dry-run scan.';
+  const rdSrc = LAST_STATUS?.readiness?.source || { ready: false, reason: 'Not checked' };
+  const rdDst = LAST_STATUS?.readiness?.destination || { ready: false, reason: 'Not checked' };
+  const srcMeta = CONFIG.provider_catalog.find(x => x.key === CONFIG.source.provider) || { name: CONFIG.source.provider };
+  const dstMeta = CONFIG.provider_catalog.find(x => x.key === CONFIG.destination.provider) || { name: CONFIG.destination.provider };
+  const as = LAST_STATUS?.autostart || { supported: false, installed: false };
+
+  body.innerHTML = `
+    <div class="grid-2" style="margin-top:6px;">
+      <div class="wiz-form-box" style="margin-top:0;">
+        <div class="row-between"><strong>Source: ${esc(srcMeta.name)}</strong><span class="badge ${rdSrc.ready ? 'ok' : 'warn'}">${rdSrc.ready ? 'Ready' : 'Action needed'}</span></div>
+        <div class="hint">${esc(rdSrc.reason)}</div>
+        <div class="hint">Subfolder: <span class="mono">${esc(CONFIG.source.path || '/ (entire drive)')}</span></div>
+        ${!rdSrc.ready ? `<button class="sm primary" style="margin-top:10px;" onclick="goWizardStep(2)">Fix Source Setup →</button>` : ''}
+      </div>
+      <div class="wiz-form-box" style="margin-top:0;">
+        <div class="row-between"><strong>Destination: ${esc(dstMeta.name)}</strong><span class="badge ${rdDst.ready ? 'ok' : 'warn'}">${rdDst.ready ? 'Ready' : 'Action needed'}</span></div>
+        <div class="hint">${esc(rdDst.reason)}</div>
+        <div class="hint">Folder: <span class="mono">${esc(CONFIG.destination.path || '/ (drive root)')}</span></div>
+        ${!rdDst.ready ? `<button class="sm primary" style="margin-top:10px;" onclick="goWizardStep(3)">Fix Destination Setup →</button>` : ''}
+      </div>
+    </div>
+
+    <div class="wiz-form-box">
+      <div class="row-between" style="margin-bottom:4px;">
+        <strong>Transfer Safety Summary</strong>
+        <span class="micro-pill">~${CONFIG.chunk_size_mb * CONFIG.concurrency} MB RAM · 0 bytes temp disk</span>
+      </div>
+      <div class="hint">First, CloudBridge runs a <strong>Dry-Run Scan</strong> to list every file &amp; total size without downloading file data. Then click <strong>Start Migration</strong> on the Dashboard whenever you're ready.</div>
+      ${as.supported ? `<div class="row-between" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+        <div><strong>Auto-resume after Windows restarts</strong><div class="hint" style="margin:0;">${as.installed ? 'Already enabled in Windows Task Scheduler.' : 'Optional: runs quietly in system tray at login.'}</div></div>
+        <button class="sm" onclick="svcAction('/api/service/install')" ${as.installed ? 'disabled' : ''}>${as.installed ? 'Enabled ✓' : 'Enable Auto-Start'}</button>
+      </div>` : ''}
+    </div>`;
+
+  const bothReady = rdSrc.ready && rdDst.ready;
+  footer.innerHTML = `
+    <button onclick="goWizardStep(3)">← Back</button>
+    <div class="actions">
+      <button onclick="closeWizard(); switchTab('dashboard');">Finish Later</button>
+      <button class="success" onclick="wizFinishAndScan()" ${bothReady ? '' : 'disabled'}>Run Safe Dry-Run Scan →</button>
+    </div>`;
+}
+
+function refreshWizardLive() {
+  if (!WIZ_OPEN || !LAST_STATUS) return;
+  renderWizardStepper();
+  if (WIZ_STEP !== 2 && WIZ_STEP !== 3) return;
+  const roleKey = WIZ_STEP === 2 ? 'source' : 'destination';
+  const pkey = roleKey === 'source' ? CONFIG.source.provider : CONFIG.destination.provider;
+
+  const oauthEl = document.getElementById('wizOAuthLive');
+  if (oauthEl) {
+    const sess = LAST_STATUS.auth_sessions?.[pkey];
+    const isConn = !!LAST_STATUS.auth_connected?.[pkey];
+    if (sess && sess.status === 'awaiting_user' && sess.user_code) {
+      oauthEl.innerHTML = `<div class="auth-box">
+        <div><strong>Step A:</strong> Open <a href="${esc(sess.verification_uri)}" target="_blank" style="color:#93c5fd;font-weight:700;">${esc(sess.verification_uri)} ↗</a></div>
+        <div style="margin-top:6px;"><strong>Step B:</strong> Paste this code:</div>
+        <div><span class="code-pill">${esc(sess.user_code)}</span>
+        <button class="sm primary" onclick="copyText('${esc(sess.user_code)}', 'Microsoft code copied!')">Copy Code</button></div>
+        <div class="hint">Waiting for sign-in confirmation... this box will turn green automatically!</div>
+      </div>`;
+    } else if (sess && sess.status === 'awaiting_user' && sess.auth_url) {
+      oauthEl.innerHTML = `<div class="auth-box">
+        <div>Sign-in tab opened! If your browser blocked the popup, <a href="${esc(sess.auth_url)}" target="_blank" style="color:#93c5fd;font-weight:700;">click here to sign in to ${esc(pkey)} ↗</a>.</div>
+        <div class="hint">Waiting for authorization callback...</div>
+      </div>`;
+    } else if (sess && sess.status === 'connected') {
+      oauthEl.innerHTML = `<div class="readiness-bar ready" style="margin-top:10px;">✓ ${esc(sess.message || 'Account connected!')}</div>`;
+    } else if (sess && sess.status === 'error') {
+      oauthEl.innerHTML = `<div class="hint err-text" style="margin-top:8px;">✗ ${esc(sess.error || sess.message)}</div>`;
+    } else if (isConn) {
+      oauthEl.innerHTML = `<div class="readiness-bar ready" style="margin-top:10px;">✓ OAuth account connected</div>`;
+    }
+  }
+
+  const verEl = document.getElementById('wizVerifyOut');
+  const v = WIZ_VERIFY_STATE[roleKey];
+  if (verEl && v) {
+    verEl.innerHTML = v.ok
+      ? `<div class="readiness-bar ready">✓ Connected: ${esc(v.provider)} (${esc(v.account)}) — Used: ${fmtBytes(v.used_bytes)}${v.total_bytes ? ' / ' + fmtBytes(v.total_bytes) : ''}</div>`
+      : `<div class="hint err-text">✗ ${esc(v.error || 'Connection test failed')}</div>`;
+  }
+}
+
+async function wizPreset(src, dst, dailyLimitGb) {
+  document.getElementById('wizSrcProv').value = src;
+  document.getElementById('wizDstProv').value = dst;
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: { provider: src, path: document.getElementById('wizSrcPath').value },
+      destination: { provider: dst, path: document.getElementById('wizDstPath').value },
+      daily_upload_limit_gb: dailyLimitGb,
+    }),
+  });
+  await loadConfig();
+  await refreshStatus();
+  toast(`Selected ${src} → ${dst}!`);
+}
+
+async function saveWizardRoute() {
+  const sp = document.getElementById('wizSrcProv');
+  const dp = document.getElementById('wizDstProv');
+  if (!sp || !dp) return;
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: { provider: sp.value, path: document.getElementById('wizSrcPath').value },
+      destination: { provider: dp.value, path: document.getElementById('wizDstPath').value },
+    }),
+  });
+  if (r.ok) {
+    CONFIG = await r.json();
+    await loadConfig();
+    await refreshStatus();
+  }
+}
+
+async function saveWizardProvider(roleKey, silent=false) {
+  const providers = {};
+  document.querySelectorAll('[data-wiz-prov][data-wiz-field]').forEach(el => {
+    const p = el.dataset.wizProv, f = el.dataset.wizField;
+    if (!providers[p]) providers[p] = {};
+    providers[p][f] = el.value;
+  });
+  if (!Object.keys(providers).length) return true;
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providers }),
+  });
+  const d = await r.json();
+  if (!r.ok || d.error) {
+    if (!silent) toast(d.error || 'Could not save credentials', true);
+    return false;
+  }
+  CONFIG = d;
+  await loadConfig();
+  await refreshStatus();
+  return true;
+}
+
+async function uploadGoogleJsonFromWizard(inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  const text = await file.text();
+  const r = await fetch('/api/config/google-credentials', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ json_text: text }),
+  });
+  const d = await r.json();
+  if (!r.ok || d.error) {
+    toast(d.error || 'Invalid Google credentials.json', true);
+  } else {
+    CONFIG = d;
+    toast('credentials.json imported! Now click Save & Connect Google Drive.');
+    await loadConfig();
+    await refreshStatus();
+    renderWizard();
+  }
+}
+
+async function wizConnectOAuth(roleKey, pkey) {
+  const ok = await saveWizardProvider(roleKey, false);
+  if (!ok) return;
+  const r = await fetch('/api/auth/' + pkey + '/start', { method: 'POST' });
+  const d = await r.json();
+  if (!r.ok || d.error) {
+    toast(d.error || 'Could not start sign-in', true);
+    return;
+  }
+  if (d.auth_url) window.open(d.auth_url, '_blank');
+  await refreshStatus();
+}
+
+async function wizSaveAndVerify(roleKey) {
+  const ok = await saveWizardProvider(roleKey, false);
+  if (!ok) return;
+  const verEl = document.getElementById('wizVerifyOut');
+  if (verEl) verEl.innerHTML = '<span class="muted">Testing connection...</span>';
+  const r = await fetch('/api/check/' + roleKey, { method: 'POST' });
+  const d = await r.json();
+  WIZ_VERIFY_STATE[roleKey] = d;
+  if (d.ok) toast(`Verified ${d.provider} (${d.account})!`);
+  else toast(d.error || 'Connection check failed', true);
+  await refreshStatus();
+}
+
+async function wizInstallRclone(btn) {
+  await installRclone(btn);
+  renderWizard();
+}
+
+async function wizFinishAndScan() {
+  closeWizard();
+  switchTab('dashboard');
+  await doPost('/api/scan');
 }
 
 loadConfig().then(refreshStatus);
@@ -1315,6 +1942,13 @@ def create_service_app(controller: ServiceController) -> Flask:
     def api_check():
         try:
             return jsonify(controller.check_connections())
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @app.post("/api/check/<role>")
+    def api_check_role(role: str):
+        try:
+            return jsonify(controller.check_single_connection(role))
         except Exception as exc:
             return jsonify({"error": str(exc)}), 400
 

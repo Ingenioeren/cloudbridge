@@ -447,6 +447,37 @@ class ServiceController:
 
     # --- Connection Verification ---
 
+    def check_single_connection(self, role: str) -> Dict[str, Any]:
+        """Verify connectivity for just 'source' or 'destination' (used step-by-step in Guided Wizard)."""
+        role_key = role.lower().strip()
+        if role_key not in ("source", "destination"):
+            raise ValueError("Role must be 'source' or 'destination'.")
+        prov_type = self.config.source.provider if role_key == "source" else self.config.destination.provider
+
+        async def _check_one() -> Dict[str, Any]:
+            mgr = OAuthManager(self.config)
+            prov = create_provider(prov_type, config=self.config, auth=mgr, state=self.state)
+            try:
+                info = await prov.check_connection()
+                return {"ok": True, "role": role_key, "key": prov.provider_type, **info}
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "role": role_key,
+                    "key": prov.provider_type,
+                    "provider": prov.display_name,
+                    "error": str(exc),
+                }
+            finally:
+                await prov.close()
+                await mgr.close()
+
+        fut = asyncio.run_coroutine_threadsafe(_check_one(), self._loop)
+        result = fut.result(timeout=30.0)
+        with self._lock:
+            self._connection_status[role_key] = result
+        return result
+
     def check_connections(self) -> Dict[str, Any]:
         async def _check() -> Dict[str, Any]:
             mgr = OAuthManager(self.config)
