@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import __version__
 from .auth import AuthError, OAuthManager
 from .autostart import AutoStartManager
 from .config import Config, EndpointConfig, SUPPORTED_PROVIDERS
@@ -719,6 +720,7 @@ class ServiceController:
         mgr = OAuthManager(cfg)
         gd_desktop_ok = self._is_gdrive_desktop_ready()
         return {
+            "version": __version__,
             "source": cfg.source.provider,
             "destination": cfg.destination.provider,
             "busy": busy,

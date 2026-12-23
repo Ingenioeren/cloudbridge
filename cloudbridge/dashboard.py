@@ -376,7 +376,7 @@ WEB_UI_HTML = """<!DOCTYPE html>
       </div>
       <div>
         <h1>
-          CloudBridge
+          CloudBridge <span id="verTag" class="muted" style="font-size:0.75rem; font-weight:600;"></span>
           <span id="routeBadge" class="route-pill" onclick="switchTab('setup')" title="Click to change Source or Destination">...</span>
           <span id="stateBadge" class="badge"><span class="dot"></span><span id="stateText">idle</span></span>
         </h1>
@@ -1332,6 +1332,7 @@ async function refreshStatus() {
     const d = await r.json();
     LAST_STATUS = d;
     const s = d.summary;
+    if (d.version) document.getElementById('verTag').textContent = 'v' + d.version;
 
     const srcLabel = s.source_provider || CONFIG?.provider_catalog?.find(x => x.key === d.source)?.name || d.source;
     const dstLabel = s.dest_provider || CONFIG?.provider_catalog?.find(x => x.key === d.destination)?.name || d.destination;

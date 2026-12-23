@@ -10,6 +10,7 @@ import platform
 import re
 import shutil
 import string
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
@@ -77,6 +78,53 @@ def detect_gdrive_desktop_mounts() -> List[Dict[str, str]]:
                                 seen.add(resolved)
                                 found.append({"path": resolved, "label": f"{child.name}/{name}"})
     return found
+
+
+def find_gdrive_desktop_exe() -> Optional[Path]:
+    """Locate the newest installed GoogleDriveFS.exe on Windows."""
+    if platform.system().lower() != "windows":
+        return None
+    candidates: List[Path] = []
+    for env_key in ("ProgramFiles", "ProgramFiles(x86)"):
+        base_str = os.environ.get(env_key, "")
+        if not base_str:
+            continue
+        root = Path(base_str) / "Google" / "Drive File Stream"
+        if not root.exists():
+            continue
+        try:
+            for child in root.iterdir():
+                if child.is_dir():
+                    exe = child / "GoogleDriveFS.exe"
+                    if exe.exists():
+                        candidates.append(exe)
+        except OSError:
+            continue
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
+def try_launch_gdrive_desktop() -> bool:
+    """Silently launch Google Drive for Desktop if installed on Windows (no console window)."""
+    exe = find_gdrive_desktop_exe()
+    if not exe:
+        return False
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+        subprocess.Popen(
+            [str(exe)],
+            cwd=str(exe.parent),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            close_fds=True,
+        )
+        return True
+    except OSError:
+        return False
 
 
 def _drivefs_cache_root() -> Optional[Path]:
@@ -171,20 +219,40 @@ class GDriveDesktopProvider(StorageProvider):
         self.min_free_gb = float(provider_cfg.get("desktop_min_free_gb", 15.0) or 15.0)
         self.max_cache_gb = float(provider_cfg.get("desktop_max_cache_gb", 12.0) or 12.0)
 
-    def _resolve_mount(self) -> Path:
+    def _resolve_mount(self) -> Optional[Path]:
         if self.mount_path and self.mount_path.exists():
             return self.mount_path
         detected = detect_gdrive_desktop_mounts()
         if detected:
             self.mount_path = Path(detected[0]["path"])
             return self.mount_path
+        return None
+
+    async def _ensure_mount(self, wait_seconds: float = 25.0) -> Path:
+        mp = self._resolve_mount()
+        if mp is not None:
+            return mp
+
+        # Auto-launch Google Drive for Desktop if installed (handles Windows boot auto-resume!)
+        launched = await asyncio.to_thread(try_launch_gdrive_desktop)
+        if launched:
+            self.state.set_meta("status_message", "Starting Google Drive for Desktop and waiting for drive to mount...")
+            self.state.add_event("INFO", "Google Drive for Desktop was not mounted — launched it automatically and waiting...")
+            deadline = time.time() + wait_seconds
+            while time.time() < deadline:
+                await asyncio.sleep(1.0)
+                mp = self._resolve_mount()
+                if mp is not None:
+                    self.state.add_event("INFO", f"Google Drive for Desktop mounted at {mp}!")
+                    return mp
+
         raise ProviderError(
             "Google Drive for Desktop folder not found. Make sure Google Drive for Desktop is running "
             "(or install it free from https://www.google.com/drive/download/)."
         )
 
     async def check_connection(self) -> Dict[str, Any]:
-        mp = self._resolve_mount()
+        mp = await self._ensure_mount()
         usage = shutil.disk_usage(mp)
         return {
             "provider": self.display_name,
@@ -204,7 +272,7 @@ class GDriveDesktopProvider(StorageProvider):
         should_stop: Optional[Callable[[], bool]] = None,
         full_rescan: bool = False,
     ) -> ScanStats:
-        mp = self._resolve_mount()
+        mp = await self._ensure_mount()
         scan_root = (mp / subpath.strip("/")) if subpath.strip("/") else mp
         if not scan_root.exists():
             raise SourceNotFoundError(f"Google Drive Desktop folder not found: {scan_root}")
@@ -340,7 +408,7 @@ class GDriveDesktopProvider(StorageProvider):
             await asyncio.sleep(5.0)
 
     async def ensure_root(self, root_path: str) -> str:
-        mp = self._resolve_mount()
+        mp = await self._ensure_mount()
         target = (mp / _safe_rel_path(root_path)) if root_path.strip("/") else mp
         target.mkdir(parents=True, exist_ok=True)
         return str(target)
