@@ -13,6 +13,7 @@ from .base import StorageProvider
 from .box import BoxProvider
 from .dropbox import DropboxProvider
 from .gdrive import GDriveProvider
+from .gdrive_desktop import GDriveDesktopProvider, detect_gdrive_desktop_mounts
 from .local import LocalProvider
 from .onedrive import OneDriveProvider
 from .pcloud import PCloudProvider
@@ -80,6 +81,9 @@ def create_provider(
     if key == "onedrive":
         return OneDriveProvider(auth=auth, state=state, http_client=http_client)
     if key == "gdrive":
+        gd_cfg = config.provider_config("gdrive")
+        if str(gd_cfg.get("desktop_mount_path", "")).strip():
+            return GDriveDesktopProvider(provider_cfg=gd_cfg, state=state)
         return GDriveProvider(auth=auth, state=state, http_client=http_client)
     if key == "dropbox":
         return DropboxProvider(auth=auth, state=state, http_client=http_client)

@@ -949,6 +949,104 @@ class UniversalCloudBridgeTests(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_gdrive_desktop_provider_streaming_and_dedup(self) -> None:
+        chunk = 64 * 1024
+        src_dir = self.root / "gd_src"
+        gd_mount = self.root / "fake_gdrive_mount" / "My Drive"
+        (src_dir / "Photos").mkdir(parents=True)
+        gd_mount.mkdir(parents=True)
+
+        payload = os.urandom(chunk * 2 + 513)
+        (src_dir / "Photos" / "holiday.jpg").write_bytes(payload)
+        (src_dir / "Photos" / "empty.txt").write_bytes(b"")
+
+        # 1. Local -> Google Drive Desktop (0 API keys!) via create_provider + ServiceController API
+        cfg_path = self.root / "gd_desktop_config.yaml"
+        controller = ServiceController(cfg_path)
+        self.addCleanup(controller.shutdown)
+        app = create_service_app(controller)
+        tc = app.test_client()
+
+        # Enable Google Drive Desktop via 1-click endpoint
+        r_en = tc.post("/api/gdrive/use-desktop", json={"mount_path": str(gd_mount)})
+        self.assertEqual(r_en.status_code, 200)
+        en_cfg = r_en.get_json()
+        self.assertTrue(en_cfg["gdrive_desktop_active"])
+        self.assertTrue(en_cfg["auth_connected"]["gdrive"])
+
+        # Configure Local -> Google Drive (Desktop) route
+        r_cfg = tc.post(
+            "/api/config",
+            json={
+                "source": {"provider": "local", "path": ""},
+                "destination": {"provider": "gdrive", "path": "FromOneDrive"},
+                "providers": {"local": {"base_path": str(src_dir)}},
+            },
+        )
+        self.assertEqual(r_cfg.status_code, 200)
+
+        st = tc.get("/api/status").get_json()
+        self.assertTrue(st["readiness"]["source"]["ready"])
+        self.assertTrue(st["readiness"]["destination"]["ready"])
+        self.assertIn("0 API keys", st["readiness"]["destination"]["reason"])
+
+        # Verify destination connection check passes without any OAuth tokens!
+        r_chk = tc.post("/api/check/destination")
+        self.assertEqual(r_chk.status_code, 200)
+        self.assertTrue(r_chk.get_json()["ok"])
+
+        # Run full transfer end-to-end (patch DriveFS cache check so test is deterministic)
+        with patch("cloudbridge.providers.gdrive_desktop._drivefs_cache_root", return_value=None):
+            r_start = tc.post("/api/start")
+            self.assertEqual(r_start.status_code, 200)
+            deadline = time.time() + 10.0
+            done_st = None
+            while time.time() < deadline:
+                cur = tc.get("/api/status").get_json()
+                if not cur["busy"] and cur["summary"]["counts"]["completed"] == 2:
+                    done_st = cur
+                    break
+                time.sleep(0.1)
+
+        self.assertIsNotNone(done_st, "Google Drive Desktop transfer did not complete")
+        self.assertEqual((gd_mount / "FromOneDrive" / "Photos" / "holiday.jpg").read_bytes(), payload)
+        self.assertEqual((gd_mount / "FromOneDrive" / "Photos" / "empty.txt").read_bytes(), b"")
+
+        # 2. Reverse scan Google Drive Desktop -> Local, ensuring .gdoc shortcuts are skipped cleanly!
+        (gd_mount / "FromOneDrive" / "Photos" / "notes.gdoc").write_text('{"url":"https://docs.google.com"}', encoding="utf-8")
+        out_dir = self.root / "gd_out"
+        cfg2 = Config(
+            source=EndpointConfig(provider="gdrive", path="FromOneDrive"),
+            destination=EndpointConfig(provider="local", path=""),
+            providers={
+                "gdrive": {"desktop_mount_path": str(gd_mount)},
+                "local": {"base_path": str(out_dir)},
+            },
+            data_dir=str(self.root / "gd_rev_data"),
+        )
+        cfg2.ensure_dirs()
+        st2 = StateStore(cfg2.state_db_path)
+        self.addCleanup(st2.close)
+
+        async def _rev() -> None:
+            auth = OAuthManager(cfg2)
+            src_p = create_provider("gdrive", config=cfg2, auth=auth, state=st2)
+            dst_p = create_provider("local", config=cfg2, auth=auth, state=st2)
+            try:
+                eng = TransferEngine(cfg2, st2, src_p, dst_p)
+                with patch.object(TransferEngine, "effective_chunk_size", new_callable=PropertyMock, return_value=chunk):
+                    await eng.run()
+            finally:
+                await src_p.close()
+                await dst_p.close()
+                await auth.close()
+
+        asyncio.run(_rev())
+        summary2 = st2.get_summary()
+        self.assertEqual(summary2["counts"]["completed"], 2)
+        self.assertEqual(summary2["counts"]["skipped"], 1)  # notes.gdoc skipped cleanly!
+        self.assertEqual((out_dir / "Photos" / "holiday.jpg").read_bytes(), payload)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -718,7 +718,7 @@ async function loadConfig() {
 
   const srcSel = document.getElementById('srcProvider');
   const dstSel = document.getElementById('dstProvider');
-  const optsHtml = CONFIG.provider_catalog.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${esc(p.key)})</option>`).join('');
+  const optsHtml = CONFIG.provider_catalog.map(p => `<option value="${esc(p.key)}">${esc(p.name)}</option>`).join('');
   srcSel.innerHTML = optsHtml;
   dstSel.innerHTML = optsHtml;
   srcSel.value = CONFIG.source.provider;
@@ -822,17 +822,70 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
         <input type="text" data-prov="onedrive" data-field="tenant" value="${esc(p.tenant || 'common')}" placeholder="common" />
       </details>`;
   } else if (pkey === 'gdrive') {
+    const mounts = LAST_STATUS?.gdrive_desktop_mounts || CONFIG?.gdrive_desktop_mounts || [];
+    const activeMount = (p.desktop_mount_path || '').trim();
+    const mountButtons = mounts.map(m =>
+      `<button class="success sm" data-mount="${esc(m.path)}" onclick="useGDriveDesktop(this.dataset.mount)">Use ${esc(m.label)} (No API Keys!)</button>`
+    ).join(' ');
+    const desktopSection = activeMount
+      ? `<div class="auth-box" style="border-color:rgba(34,197,94,0.45); background:rgba(34,197,94,0.10);">
+           <div class="row-between" style="margin-bottom:4px;">
+             <strong>✓ Google Drive for Desktop Active</strong>
+             <span class="badge ok"><span class="dot"></span>0 API Keys</span>
+           </div>
+           <div class="hint" style="margin:0 0 8px;">Mounted folder: <span class="mono">${esc(activeMount)}</span> · Built-in CloudBridge SSD Cache Guard protects your local disk on 400 GB+ transfers.</div>
+           <div class="actions">
+             <button class="sm" onclick="testConnections()">Test Connection</button>
+             <button class="danger sm" onclick="disconnectOAuth('gdrive')">Disconnect</button>
+           </div>
+         </div>`
+      : (mounts.length
+          ? `<div class="auth-box" style="border-color:rgba(34,197,94,0.45); background:rgba(34,197,94,0.08);">
+               <div class="row-between" style="margin-bottom:6px;">
+                 <strong>✓ Google Drive for Desktop Detected — 0 API Keys Needed!</strong>
+                 <span class="badge ok"><span class="dot"></span>Recommended</span>
+               </div>
+               <div class="hint" style="margin:0 0 10px;">No Google Cloud project, no API keys, and no 403 rate limits. Includes CloudBridge SSD Cache Guard (pauses automatically if upload cache exceeds ${esc(p.desktop_max_cache_gb || 12)} GB or free disk drops below ${esc(p.desktop_min_free_gb || 15)} GB).</div>
+               <div class="actions">
+                 ${mountButtons}
+                 <button class="sm ghost" onclick="rescanGDriveMounts()">Re-scan</button>
+               </div>
+             </div>`
+          : `<div class="auth-box">
+               <div class="row-between" style="margin-bottom:6px;">
+                 <strong>Recommended: Google Drive for Desktop (0 API Keys)</strong>
+                 <span class="badge warn"><span class="dot"></span>Not Detected</span>
+               </div>
+               <div class="hint" style="margin:0 0 10px;">Install &amp; sign in to the free official Google Drive for Desktop app, then click Re-scan — zero Google Cloud project or API keys required!</div>
+               <div class="actions">
+                 <a class="deep-link" style="margin-top:0;" href="https://www.google.com/drive/download/" target="_blank">Download Google Drive for Desktop ↗</a>
+                 <button class="primary sm" onclick="rescanGDriveMounts()">Re-scan for Google Drive</button>
+               </div>
+             </div>`);
     fieldsHtml = `
-      <details class="help-box"><summary>Advanced (optional): Use your own Google credentials.json instead of 1-Click Personal Login</summary>
+      ${desktopSection}
+      <details class="help-box"><summary>SSD Cache Guard &amp; Custom Google Drive Desktop Folder</summary>
+        <label>Google Drive Desktop Mount Path (e.g. G:\\\\My Drive)</label>
+        <input type="text" data-prov="gdrive" data-field="desktop_mount_path" value="${esc(p.desktop_mount_path || '')}" placeholder="e.g. G:\\\\My Drive" />
+        <div class="grid-2">
+          <div><label>Max Upload Cache Before Pausing (GB)</label><input type="number" data-prov="gdrive" data-field="desktop_max_cache_gb" min="2" max="200" step="1" value="${esc(p.desktop_max_cache_gb ?? 12)}" /></div>
+          <div><label>Minimum Free Local Disk Space (GB)</label><input type="number" data-prov="gdrive" data-field="desktop_min_free_gb" min="5" max="200" step="1" value="${esc(p.desktop_min_free_gb ?? 15)}" /></div>
+        </div>
+      </details>
+      <details class="help-box"><summary>Advanced (optional): Direct API via Google Cloud credentials.json (headless servers)</summary>
         <label>Google OAuth credentials.json</label>
         <div class="upload-drop">
           <span class="hint" style="margin:0;">Select downloaded <code>credentials.json</code></span>
           <input type="file" id="gdriveCredFile" accept=".json" onchange="uploadGoogleJson(this)" />
         </div>
         <label>Client ID</label>
-        <input type="text" data-prov="gdrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave blank for 1-Click Personal Login" />
+        <input type="text" data-prov="gdrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="Optional — only for direct API mode" />
         <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved — leave blank to keep)</span>' : ''}</label>
         <input type="password" data-prov="gdrive" data-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'Optional'}" />
+        <div class="actions" style="margin-top:10px;">
+          <button class="primary sm" onclick="connectOAuth('gdrive')">Connect Google Drive (API)</button>
+        </div>
+        <div id="oauthBox-gdrive"></div>
       </details>`;
   } else if (pkey === 'dropbox') {
     fieldsHtml = `
@@ -941,7 +994,7 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
   }
 
   let oauthHtml = '';
-  if (isOauth) {
+  if (isOauth && pkey !== 'gdrive') {
     oauthHtml = `
       <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
         <div class="row-between" style="margin-bottom:6px;">
@@ -1061,6 +1114,34 @@ async function uploadGoogleJson(inputEl) {
     await refreshStatus();
     renderProviderCards();
   }
+}
+
+async function useGDriveDesktop(mountPath) {
+  const r = await fetch('/api/gdrive/use-desktop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mount_path: mountPath || '' }),
+  });
+  const d = await r.json();
+  if (!r.ok || d.error) {
+    toast(d.error || 'Could not enable Google Drive for Desktop', true);
+    return false;
+  }
+  CONFIG = d;
+  toast('Google Drive Desktop connected — 0 API keys needed!');
+  await refreshStatus();
+  renderProviderCards();
+  return true;
+}
+
+async function rescanGDriveMounts() {
+  const r = await fetch('/api/gdrive/mounts');
+  const d = await r.json();
+  const count = (d.mounts || []).length;
+  await loadConfig();
+  await refreshStatus();
+  if (WIZ_OPEN) renderWizard();
+  toast(count ? `Detected ${count} Google Drive Desktop mount(s)!` : 'No Google Drive Desktop mount detected yet. Make sure Google Drive for Desktop is running.');
 }
 
 async function connectOAuth(provider) {
@@ -1375,11 +1456,9 @@ function getProviderWizardSteps(pkey, roleKey) {
       `CloudBridge saves your encrypted token locally and automatically detects your personal OneDrive library. ${isDest ? '' : 'Your source files are never deleted or modified.'}`
     ],
     gdrive: [
-      `<strong>Works with any free personal Gmail</strong> (no Business account or credit card needed). Creating your own free Desktop App avoids Google's <code>403 rate_limit_exceeded</code> on shared apps and gives full speed for large 400 GB+ transfers:`,
-      `Create a free Google Cloud project named ${copyChip('CloudBridge')}.<br/><a class="deep-link" href="https://console.cloud.google.com/projectcreate" target="_blank">1. Create Free Google Project ↗</a>`,
-      `With that project selected at the top, enable the <strong>Google Drive API</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">2. Enable Google Drive API ↗</a>`,
-      `Open <strong>OAuth consent screen / Audience</strong> → choose <strong>External</strong> (Testing mode is free) → under <strong>Test users</strong> click <strong>+ Add users</strong> and add <strong>your own Gmail address</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">3. Add Yourself as Test User ↗</a>`,
-      `Open <strong>Credentials</strong> → <strong>+ Create Credentials → OAuth client ID</strong> → <strong>Desktop app</strong> → <strong>Download JSON</strong> → upload it below and click <strong>Connect Google Drive</strong>!<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials" target="_blank">4. Create Desktop App &amp; Download JSON ↗</a>`
+      `<strong>No Google Cloud project &amp; no API keys required!</strong> CloudBridge connects directly via the official <strong>Google Drive for Desktop</strong> app using your already-signed-in personal Google account (zero <code>403 rate_limit_exceeded</code> errors).`,
+      `Click the green <strong>Use Google Drive Desktop (No API Keys!)</strong> button below. If Google Drive for Desktop isn't installed yet, download it free from Google, sign in once, and click <strong>Re-scan</strong>.`,
+      `<strong>Built-in CloudBridge SSD Cache Guard:</strong> Automatically pauses briefly whenever Google Drive's local upload cache reaches 12 GB or your C: free space drops below 15 GB — so migrating 400 GB+ never fills your disk.`
     ],
     dropbox: [
       `<strong>No Dropbox Developer App required!</strong> Works with any personal or business Dropbox account.`,
@@ -1475,7 +1554,7 @@ async function goWizardStep(step) {
   renderWizard();
 }
 
-function renderWizardProviderFields(pkey) {
+function renderWizardProviderFields(pkey, roleKey='destination') {
   const p = CONFIG.providers[pkey] || {};
   if (pkey === 'onedrive') {
     return `
@@ -1487,17 +1566,54 @@ function renderWizardProviderFields(pkey) {
       </details>`;
   }
   if (pkey === 'gdrive') {
+    const mounts = LAST_STATUS?.gdrive_desktop_mounts || CONFIG?.gdrive_desktop_mounts || [];
+    const activeMount = (p.desktop_mount_path || '').trim();
+    const btns = mounts.map(m =>
+      `<button class="success" data-mount="${esc(m.path)}" onclick="wizUseGDriveDesktop('${roleKey}', this.dataset.mount)">Use ${esc(m.label)} (No API Keys!)</button>`
+    ).join(' ');
+    const topBox = activeMount
+      ? `<div class="readiness-bar ready" style="margin-top:0;">✓ Connected via Google Drive for Desktop (${esc(activeMount)}) — 0 API keys!</div>
+         <div class="hint" style="margin-bottom:8px;">Includes CloudBridge SSD Cache Guard (auto-pauses if cache &gt; ${esc(p.desktop_max_cache_gb ?? 12)} GB or free disk &lt; ${esc(p.desktop_min_free_gb ?? 15)} GB).</div>`
+      : (mounts.length
+          ? `<div class="auth-box" style="margin-top:0; border-color:rgba(34,197,94,0.45); background:rgba(34,197,94,0.10);">
+               <div style="font-weight:700; margin-bottom:4px;">✓ Google Drive for Desktop detected!</div>
+               <div class="hint" style="margin:0 0 10px;">Click below to connect immediately — zero Google Cloud project, zero API keys, zero 403 errors.</div>
+               <div class="actions">
+                 ${btns}
+                 <button class="sm ghost" onclick="rescanGDriveMounts()">Re-scan</button>
+               </div>
+             </div>`
+          : `<div class="auth-box" style="margin-top:0;">
+               <div style="font-weight:700; margin-bottom:4px;">Google Drive for Desktop not detected yet</div>
+               <div class="hint" style="margin:0 0 10px;">Download &amp; sign in to Google Drive for Desktop (free, official Google app), then click Re-scan.</div>
+               <div class="actions">
+                 <a class="deep-link" style="margin-top:0;" href="https://www.google.com/drive/download/" target="_blank">Download Google Drive for Desktop ↗</a>
+                 <button class="primary sm" onclick="rescanGDriveMounts()">Re-scan for Google Drive</button>
+               </div>
+             </div>`);
     return `
-      <label>Upload your personal Google <code>credentials.json</code> (Recommended — avoids Google 403 rate limits)</label>
-      <div class="upload-drop">
-        <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Select downloaded <code>credentials.json</code>'}</span>
-        <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
-      </div>
-      <details class="help-box" style="margin-top:8px;"><summary>Or paste Client ID &amp; Secret manually</summary>
+      ${topBox}
+      <details class="help-box" style="margin-top:10px;"><summary>Custom Google Drive Desktop Folder &amp; SSD Cache Guard</summary>
+        <label>Google Drive Desktop Mount Path</label>
+        <input type="text" data-wiz-prov="gdrive" data-wiz-field="desktop_mount_path" value="${esc(p.desktop_mount_path || '')}" placeholder="e.g. G:\\\\My Drive" />
+        <div class="grid-2">
+          <div><label>Max Upload Cache (GB)</label><input type="number" data-wiz-prov="gdrive" data-wiz-field="desktop_max_cache_gb" min="2" max="200" value="${esc(p.desktop_max_cache_gb ?? 12)}" /></div>
+          <div><label>Min Free Local Disk (GB)</label><input type="number" data-wiz-prov="gdrive" data-wiz-field="desktop_min_free_gb" min="5" max="200" value="${esc(p.desktop_min_free_gb ?? 15)}" /></div>
+        </div>
+      </details>
+      <details class="help-box" style="margin-top:8px;"><summary>Advanced (optional): Direct API via Google Cloud credentials.json (for headless servers)</summary>
+        <label>Upload Google <code>credentials.json</code></label>
+        <div class="upload-drop">
+          <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Select downloaded <code>credentials.json</code>'}</span>
+          <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
+        </div>
         <label>Client ID</label>
         <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
         <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
         <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'GOCSPX-...'}" />
+        <div class="actions" style="margin-top:10px;">
+          <button class="primary sm" onclick="wizConnectOAuth('${roleKey}', 'gdrive')">Connect Google Drive (API)</button>
+        </div>
       </details>`;
   }
   if (pkey === 'dropbox') {
@@ -1671,12 +1787,15 @@ function renderWizard() {
       </div>
       ${rcHtml}
       <div class="wiz-form-box">
-        ${renderWizardProviderFields(pkey)}
+        ${renderWizardProviderFields(pkey, roleKey)}
         <div class="actions" style="margin-top:14px;">
-          ${isOauth
-            ? `<button class="success" onclick="wizConnectOAuth('${roleKey}', '${pkey}')">${connected ? 'Reconnect ' + esc(meta.name) : '1-Click Sign In to ' + esc(meta.name)}</button>`
-            : `<button class="primary" onclick="wizSaveAndVerify('${roleKey}')">Save &amp; Verify ${esc(meta.name)}</button>`}
-          <button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>
+          ${pkey === 'gdrive'
+            ? `<button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>`
+            : (isOauth
+                ? `<button class="success" onclick="wizConnectOAuth('${roleKey}', '${pkey}')">${connected ? 'Reconnect ' + esc(meta.name) : '1-Click Sign In to ' + esc(meta.name)}</button>
+                   <button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>`
+                : `<button class="primary" onclick="wizSaveAndVerify('${roleKey}')">Save &amp; Verify ${esc(meta.name)}</button>
+                   <button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>`)}
         </div>
         <div id="wizOAuthLive"></div>
         <div id="wizVerifyOut" class="wiz-verify-box"></div>
@@ -1765,8 +1884,8 @@ function refreshWizardLive() {
       oauthEl.innerHTML = `<div class="readiness-bar ready" style="margin-top:10px;">✓ ${esc(sess.message || 'Account connected!')}</div>`;
     } else if (sess && sess.status === 'error') {
       oauthEl.innerHTML = `<div class="hint err-text" style="margin-top:8px;">✗ ${esc(sess.error || sess.message)}</div>`;
-    } else if (isConn) {
-      oauthEl.innerHTML = `<div class="readiness-bar ready" style="margin-top:10px;">✓ OAuth account connected</div>`;
+    } else if (isConn && !(pkey === 'gdrive' && CONFIG?.providers?.gdrive?.desktop_mount_path)) {
+      oauthEl.innerHTML = `<div class="readiness-bar ready" style="margin-top:10px;">✓ Account connected</div>`;
     }
   }
 
@@ -1860,6 +1979,16 @@ async function uploadGoogleJsonFromWizard(inputEl) {
   }
 }
 
+async function wizUseGDriveDesktop(roleKey, mountPath) {
+  const ok = await useGDriveDesktop(mountPath);
+  if (!ok) return;
+  const r = await fetch('/api/check/' + roleKey, { method: 'POST' });
+  const d = await r.json();
+  WIZ_VERIFY_STATE[roleKey] = d;
+  await refreshStatus();
+  renderWizard();
+}
+
 async function wizConnectOAuth(roleKey, pkey) {
   const ok = await saveWizardProvider(roleKey, false);
   if (!ok) return;
@@ -1944,6 +2073,18 @@ def create_service_app(controller: ServiceController) -> Flask:
             payload = request.get_json(force=True, silent=False) or {}
             raw = str(payload.get("json_text", ""))
             return jsonify(controller.import_google_credentials_json(raw))
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @app.get("/api/gdrive/mounts")
+    def api_gdrive_mounts():
+        return jsonify({"mounts": controller.get_gdrive_desktop_mounts(force_refresh=True)})
+
+    @app.post("/api/gdrive/use-desktop")
+    def api_gdrive_use_desktop():
+        try:
+            payload = request.get_json(silent=True) or {}
+            return jsonify(controller.enable_gdrive_desktop(str(payload.get("mount_path", ""))))
         except Exception as exc:
             return jsonify({"error": str(exc)}), 400
 

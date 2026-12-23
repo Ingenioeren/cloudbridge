@@ -23,7 +23,6 @@ from typing import Any, Callable, Dict, Optional
 
 EASY_OAUTH_BACKENDS: Dict[str, str] = {
     "onedrive": "onedrive",
-    "gdrive": "drive",
     "dropbox": "dropbox",
     "box": "box",
     "pcloud": "pcloud",

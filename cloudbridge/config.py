@@ -30,7 +30,14 @@ SUPPORTED_PROVIDERS = (
 def _default_providers_dict() -> Dict[str, Dict[str, Any]]:
     return {
         "onedrive": {"client_id": "", "tenant": "common"},
-        "gdrive": {"credentials_file": "credentials.json", "client_id": "", "client_secret": ""},
+        "gdrive": {
+            "desktop_mount_path": "",
+            "desktop_min_free_gb": 15.0,
+            "desktop_max_cache_gb": 12.0,
+            "credentials_file": "credentials.json",
+            "client_id": "",
+            "client_secret": "",
+        },
         "dropbox": {"app_key": "", "app_secret": ""},
         "protondrive": {"username": "", "password": "", "otp_2fa": "", "mailbox_password": ""},
         "jottacloud": {"login_token": "", "device": "", "mountpoint": ""},

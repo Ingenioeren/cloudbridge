@@ -15,6 +15,7 @@ from .autostart import AutoStartManager
 from .config import Config, EndpointConfig, SUPPORTED_PROVIDERS
 from .engine import TransferEngine
 from .providers import OAUTH_PROVIDERS, RCLONE_POWERED_PROVIDERS, create_provider, list_providers
+from .providers.gdrive_desktop import detect_gdrive_desktop_mounts
 from .rclone_runtime import EASY_OAUTH_BACKENDS, RcloneRuntime
 from .state import StateStore
 
@@ -62,6 +63,8 @@ class ServiceController:
         self.rclone_runtime = RcloneRuntime(self.config.data_dir)
         self._rclone_status_cache: Optional[Dict[str, Any]] = None
         self._rclone_status_at: float = 0.0
+        self._gdrive_mounts_cache: Optional[List[Dict[str, str]]] = None
+        self._gdrive_mounts_at: float = 0.0
 
         # Dedicated asyncio loop thread for async OAuth, connection checks, scans, and transfers
         self._loop = asyncio.new_event_loop()
@@ -127,8 +130,14 @@ class ServiceController:
                 safe_providers[pkey] = masked
 
             mgr = OAuthManager(cfg)
+            gd_desktop_ok = self._is_gdrive_desktop_ready()
             auth_connected = {
-                p: (mgr.is_authenticated(p) or self.rclone_runtime.has_managed_remote(p)) for p in OAUTH_PROVIDERS
+                p: (
+                    mgr.is_authenticated(p)
+                    or self.rclone_runtime.has_managed_remote(p)
+                    or (p == "gdrive" and gd_desktop_ok)
+                )
+                for p in OAUTH_PROVIDERS
             }
 
             return {
@@ -146,6 +155,8 @@ class ServiceController:
                 "dashboard_host": cfg.dashboard_host,
                 "dashboard_port": cfg.dashboard_port,
                 "auth_connected": auth_connected,
+                "gdrive_desktop_active": gd_desktop_ok,
+                "gdrive_desktop_mounts": self.get_gdrive_desktop_mounts(),
                 "provider_catalog": [
                     {
                         "key": cls.provider_type,
@@ -178,9 +189,64 @@ class ServiceController:
         self.state.add_event("INFO", "CloudBridge Sync Engine installed and ready.")
         return dict(st)
 
+    def get_gdrive_desktop_mounts(self, *, force_refresh: bool = False) -> List[Dict[str, str]]:
+        if not force_refresh and self._gdrive_mounts_cache is not None and (time.time() - self._gdrive_mounts_at) < 15.0:
+            return list(self._gdrive_mounts_cache)
+        mounts = detect_gdrive_desktop_mounts()
+        self._gdrive_mounts_cache = mounts
+        self._gdrive_mounts_at = time.time()
+        return list(mounts)
+
+    def _is_gdrive_desktop_ready(self) -> bool:
+        mp = str(self.config.provider_config("gdrive").get("desktop_mount_path", "")).strip()
+        if not mp:
+            return False
+        try:
+            return Path(mp).exists() and Path(mp).is_dir()
+        except OSError:
+            return False
+
+    def enable_gdrive_desktop(self, mount_path: str) -> Dict[str, Any]:
+        mp = str(mount_path or "").strip()
+        if not mp:
+            mounts = self.get_gdrive_desktop_mounts(force_refresh=True)
+            if not mounts:
+                raise ValueError(
+                    "Google Drive for Desktop was not detected. Install or open Google Drive for Desktop first."
+                )
+            mp = mounts[0]["path"]
+        p = Path(mp)
+        if not p.exists() or not p.is_dir():
+            raise ValueError(f"Google Drive Desktop folder not found: {mp}")
+        with self._lock:
+            if self.is_busy:
+                raise RuntimeError("Pause/stop the active transfer before changing Google Drive settings.")
+            self.config.providers["gdrive"]["desktop_mount_path"] = str(p)
+            self.config.verify_existing_on_dest = True
+            self.config.save(self.config_path)
+            self.config = Config.load(self.config_path)
+            self._resolve_relative_paths()
+            self.config.ensure_dirs()
+            self.state.add_event("INFO", f"Connected Google Drive via Google Drive for Desktop ({p}) — 0 API keys.")
+            return self.get_public_config()
+
     def _provider_readiness(self, pkey: str, mgr: OAuthManager) -> Dict[str, Any]:
         """Return clear human-readable readiness status for guided onboarding."""
         p = self.config.provider_config(pkey)
+        if pkey == "gdrive":
+            mp = str(p.get("desktop_mount_path", "")).strip()
+            if mp:
+                if Path(mp).exists() and Path(mp).is_dir():
+                    return {"ready": True, "reason": f"Google Drive Desktop ({mp}) — 0 API keys"}
+                return {"ready": False, "reason": f"Google Drive Desktop folder missing: {mp}"}
+            if mgr.is_authenticated("gdrive") or self.rclone_runtime.has_managed_remote("gdrive"):
+                return {"ready": True, "reason": "Connected & ready"}
+            if p.get("client_id") and p.get("client_secret"):
+                return {"ready": False, "reason": "Click Connect Google Drive (API)"}
+            mounts = self.get_gdrive_desktop_mounts()
+            if mounts:
+                return {"ready": False, "reason": f"Click 'Use {mounts[0]['label']}' (No API keys!)"}
+            return {"ready": False, "reason": "Use Google Drive for Desktop (0 API keys) or upload credentials.json"}
         if pkey in EASY_OAUTH_BACKENDS:
             if mgr.is_authenticated(pkey) or self.rclone_runtime.has_managed_remote(pkey):
                 return {"ready": True, "reason": "Connected & ready"}
@@ -215,7 +281,7 @@ class ServiceController:
                 return {"ready": True, "reason": "Credentials saved"}
             if pkey == "rclone":
                 if not p.get("remote_name") and not p.get("backend_type"):
-                    return {"ready": False, "reason": "Choose an rclone remote or backend type"}
+                    return {"ready": False, "reason": "Choose a saved remote or backend type"}
                 return {"ready": True, "reason": "Remote configured"}
         if pkey == "s3":
             if not p.get("bucket") or not p.get("access_key_id") or not p.get("secret_access_key"):
@@ -308,6 +374,7 @@ class ServiceController:
         creds_dest.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
         with self._lock:
+            self.config.providers["gdrive"]["desktop_mount_path"] = ""
             self.config.providers["gdrive"]["credentials_file"] = str(creds_dest.name)
             self.config.providers["gdrive"]["client_id"] = client_id
             self.config.providers["gdrive"]["client_secret"] = client_secret
@@ -448,7 +515,11 @@ class ServiceController:
         mgr = OAuthManager(self.config)
         with self._lock:
             sess = dict(self._auth_sessions.get(prov) or {})
-        connected = mgr.is_authenticated(prov) or self.rclone_runtime.has_managed_remote(prov)
+        connected = (
+            mgr.is_authenticated(prov)
+            or self.rclone_runtime.has_managed_remote(prov)
+            or (prov == "gdrive" and self._is_gdrive_desktop_ready())
+        )
         if not sess:
             return {
                 "provider": prov,
@@ -464,6 +535,9 @@ class ServiceController:
         mgr.tokens.clear(prov)
         self.rclone_runtime.remove_managed_remote(prov)
         with self._lock:
+            if prov == "gdrive" and self.config.providers["gdrive"].get("desktop_mount_path"):
+                self.config.providers["gdrive"]["desktop_mount_path"] = ""
+                self.config.save(self.config_path)
             self._auth_sessions.pop(prov, None)
             self._connection_status.pop(prov, None)
         self.state.add_event("INFO", f"Disconnected {prov} account.")
@@ -643,6 +717,7 @@ class ServiceController:
             cfg = self.config
 
         mgr = OAuthManager(cfg)
+        gd_desktop_ok = self._is_gdrive_desktop_ready()
         return {
             "source": cfg.source.provider,
             "destination": cfg.destination.provider,
@@ -651,8 +726,15 @@ class ServiceController:
             "paused": paused,
             "daily_limit_gb": cfg.daily_upload_limit_gb,
             "auth_connected": {
-                p: (mgr.is_authenticated(p) or self.rclone_runtime.has_managed_remote(p)) for p in OAUTH_PROVIDERS
+                p: (
+                    mgr.is_authenticated(p)
+                    or self.rclone_runtime.has_managed_remote(p)
+                    or (p == "gdrive" and gd_desktop_ok)
+                )
+                for p in OAUTH_PROVIDERS
             },
+            "gdrive_desktop_active": gd_desktop_ok,
+            "gdrive_desktop_mounts": self.get_gdrive_desktop_mounts(),
             "auth_sessions": auth_sessions,
             "connections": conn_cache,
             "readiness": {
