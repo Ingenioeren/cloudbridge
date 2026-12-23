@@ -176,6 +176,78 @@ class ServiceController:
         self.state.add_event("INFO", f"Installed rclone bridge engine: {st.get('version') or st.get('path')}")
         return dict(st)
 
+    def _provider_readiness(self, pkey: str, mgr: OAuthManager) -> Dict[str, Any]:
+        """Return clear human-readable readiness status for guided onboarding."""
+        p = self.config.provider_config(pkey)
+        if pkey == "onedrive":
+            if not p.get("client_id"):
+                return {"ready": False, "reason": "Add your OneDrive Application (client) ID"}
+            if not mgr.is_authenticated("onedrive"):
+                return {"ready": False, "reason": "Click Connect Microsoft OneDrive"}
+            return {"ready": True, "reason": "Connected & ready"}
+        if pkey == "gdrive":
+            if not p.get("client_id") or not p.get("client_secret"):
+                return {"ready": False, "reason": "Upload Google credentials.json"}
+            if not mgr.is_authenticated("gdrive"):
+                return {"ready": False, "reason": "Click Connect Google Drive"}
+            return {"ready": True, "reason": "Connected & ready"}
+        if pkey == "dropbox":
+            if not p.get("app_key"):
+                return {"ready": False, "reason": "Add your Dropbox App Key"}
+            if not mgr.is_authenticated("dropbox"):
+                return {"ready": False, "reason": "Click Connect Dropbox"}
+            return {"ready": True, "reason": "Connected & ready"}
+        if pkey == "box":
+            if not p.get("client_id") or not p.get("client_secret"):
+                return {"ready": False, "reason": "Add Box Client ID & Secret"}
+            if not mgr.is_authenticated("box"):
+                return {"ready": False, "reason": "Click Connect Box"}
+            return {"ready": True, "reason": "Connected & ready"}
+        if pkey == "pcloud":
+            if not p.get("client_id") or not p.get("client_secret"):
+                return {"ready": False, "reason": "Add pCloud Client ID & Secret"}
+            if not mgr.is_authenticated("pcloud"):
+                return {"ready": False, "reason": "Click Connect pCloud"}
+            return {"ready": True, "reason": "Connected & ready"}
+        if pkey in RCLONE_POWERED_PROVIDERS:
+            rc = self.get_rclone_status()
+            if not rc.get("installed"):
+                return {"ready": False, "reason": "Click Download & Install Engine (one-time)"}
+            if pkey == "protondrive":
+                if not p.get("username") or not p.get("password"):
+                    return {"ready": False, "reason": "Enter Proton email & password"}
+                return {"ready": True, "reason": "Credentials saved"}
+            if pkey == "jottacloud":
+                has_conf = self.rclone_runtime.config_file.exists() and "[cb_jottacloud]" in self.rclone_runtime.config_file.read_text(encoding="utf-8", errors="ignore")
+                if not p.get("login_token") and not has_conf:
+                    return {"ready": False, "reason": "Paste Jottacloud Personal Login Token"}
+                return {"ready": True, "reason": "Token configured"}
+            if pkey == "mega":
+                if not p.get("username") or not p.get("password"):
+                    return {"ready": False, "reason": "Enter MEGA email & password"}
+                return {"ready": True, "reason": "Credentials saved"}
+            if pkey == "icloud":
+                if not p.get("apple_id") or not p.get("password"):
+                    return {"ready": False, "reason": "Enter Apple ID & password"}
+                return {"ready": True, "reason": "Credentials saved"}
+            if pkey == "rclone":
+                if not p.get("remote_name") and not p.get("backend_type"):
+                    return {"ready": False, "reason": "Choose an rclone remote or backend type"}
+                return {"ready": True, "reason": "Remote configured"}
+        if pkey == "s3":
+            if not p.get("bucket") or not p.get("access_key_id") or not p.get("secret_access_key"):
+                return {"ready": False, "reason": "Enter S3 bucket, access key & secret"}
+            return {"ready": True, "reason": "Credentials saved"}
+        if pkey == "webdav":
+            if not p.get("base_url"):
+                return {"ready": False, "reason": "Enter WebDAV Base URL"}
+            return {"ready": True, "reason": "URL configured"}
+        if pkey == "local":
+            if not p.get("base_path"):
+                return {"ready": False, "reason": "Enter local folder or drive path"}
+            return {"ready": True, "reason": "Folder path set"}
+        return {"ready": True, "reason": "Ready"}
+
     def update_config(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             if self.is_busy:
@@ -526,6 +598,10 @@ class ServiceController:
             "auth_connected": {p: mgr.is_authenticated(p) for p in OAUTH_PROVIDERS},
             "auth_sessions": auth_sessions,
             "connections": conn_cache,
+            "readiness": {
+                "source": self._provider_readiness(cfg.source.provider, mgr),
+                "destination": self._provider_readiness(cfg.destination.provider, mgr),
+            },
             "summary": self.state.get_summary(),
             "active": self.state.get_active_files(),
             "failed": self.state.get_failed_files(limit=50),

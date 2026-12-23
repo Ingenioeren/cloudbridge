@@ -1,10 +1,10 @@
-"""Built-in Web Control Center for CloudBridge — full setup, OAuth, settings, Windows service & live monitoring."""
+"""Built-in Web Control Center for CloudBridge — sleek UI, guided onboarding, OAuth, settings & live monitoring."""
 
 from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from flask import Flask, Response, jsonify, request
 
@@ -21,159 +21,410 @@ WEB_UI_HTML = """<!DOCTYPE html>
 <title>CloudBridge — Universal Cloud Drive Migration</title>
 <style>
   :root {
-    --bg: #0b1020; --card: #131a2c; --card2: #1a233a; --border: #273452;
-    --text: #e6edf7; --muted: #93a3be; --accent: #4f8cff; --accent-hover: #3b7bff;
-    --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    --bg: #070b14;
+    --card: rgba(16, 24, 42, 0.82);
+    --card-solid: #10182a;
+    --card2: rgba(26, 37, 63, 0.72);
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --accent-bright: #60a5fa;
+    --accent-glow: rgba(59, 130, 246, 0.22);
+    --ok: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.14);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --err: #ef4444;
+    --err-soft: rgba(239, 68, 68, 0.14);
+    --radius: 14px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--text); line-height: 1.48; }
-  .wrap { max-width: 1140px; margin: 0 auto; padding: 22px 20px 70px; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .route { font-size: 0.88rem; color: #93c5fd; font-weight: 600; background: rgba(79,140,255,.12);
-           border: 1px solid rgba(79,140,255,.32); padding: 3px 11px; border-radius: 999px; }
-  .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
-  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.74rem;
-           font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: var(--card2); border: 1px solid var(--border); }
-  .badge.ok, .badge.running, .badge.completed { color: var(--ok); border-color: rgba(34,197,94,.45); }
-  .badge.warn, .badge.paused, .badge.waiting_quota, .badge.scanning { color: var(--warn); border-color: rgba(245,158,11,.45); }
-  .badge.err, .badge.failed, .badge.completed_with_errors { color: var(--err); border-color: rgba(239,68,68,.45); }
-
-  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
-  .tab { background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--muted);
-         padding: 10px 16px; font-size: 0.92rem; font-weight: 600; cursor: pointer; border-radius: 8px 8px 0 0; }
-  .tab:hover { color: var(--text); }
-  .tab.active { color: #fff; border-bottom-color: var(--accent); background: rgba(79,140,255,.08); }
-  .tab-panel { display: none; }
-  .tab-panel.active { display: block; }
-
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { background: var(--card2); color: var(--text); border: 1px solid var(--border);
-           padding: 8px 14px; border-radius: 8px; font-size: 0.86rem; cursor: pointer; font-weight: 500; transition: .15s; }
-  button:hover { border-color: var(--accent); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.primary:hover { background: var(--accent-hover); }
-  button.success { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 600; }
-  button.danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.45); color: #fca5a5; }
-  button.sm { padding: 5px 10px; font-size: 0.8rem; }
-
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
-  .stat .label { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
-  .stat .val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
-  .stat .sub { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
-
-  .bar-bg { background: var(--card2); height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
-  .bar-fill { background: linear-gradient(90deg, #3b82f6, #22c55e); height: 100%; width: 0%; transition: width .4s ease; }
-  .bar-sm { height: 7px; margin-top: 6px; }
-  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  h2 { margin: 0 0 12px; font-size: 1.02rem; }
-  h3 { margin: 0 0 8px; font-size: 0.94rem; }
-
-  label { display: block; font-size: 0.82rem; color: var(--muted); margin: 10px 0 4px; font-weight: 500; }
-  input[type=text], input[type=password], input[type=number], select, textarea {
-    width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 0.88rem; font-family: inherit;
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background:
+      radial-gradient(900px 460px at 8% -10%, rgba(59, 130, 246, 0.16), transparent 60%),
+      radial-gradient(760px 420px at 94% -8%, rgba(16, 185, 129, 0.11), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-  textarea { min-height: 82px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
-  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-  .checkbox-row input { width: auto; }
 
-  .auth-box { background: rgba(79,140,255,.08); border: 1px solid rgba(79,140,255,.35); border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
-  .code-pill { display: inline-block; font-family: ui-monospace, Consolas, monospace; font-size: 1.25rem; font-weight: 700;
-               letter-spacing: 0.12em; background: var(--bg); border: 1px solid var(--accent); padding: 6px 14px;
-               border-radius: 8px; color: #fff; margin: 6px 8px 6px 0; }
-  .help-box { margin-top: 10px; background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 0.82rem; color: var(--muted); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 22px 80px; }
+
+  /* Top Header */
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    gap: 16px; margin-bottom: 22px;
+    padding: 16px 20px;
+    background: var(--card);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+  .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 11px; flex-shrink: 0;
+    background: linear-gradient(135deg, #172554, #1e3a8a);
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    display: grid; place-items: center;
+    box-shadow: 0 6px 18px rgba(59, 130, 246, 0.25);
+  }
+  h1 { margin: 0; font-size: 1.28rem; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+
+  .route-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 0.82rem; font-weight: 600; color: #bfdbfe;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    padding: 4px 12px; border-radius: 999px; cursor: pointer; transition: .15s;
+  }
+  .route-pill:hover { background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.55); }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 0.72rem;
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+    background: var(--card2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .badge.ok, .badge.running, .badge.completed { color: #4ade80; background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.35); }
+  .badge.warn, .badge.paused, .badge.waiting_quota, .badge.scanning, .badge.initializing {
+    color: #fbbf24; background: var(--warn-soft); border-color: rgba(245, 158, 11, 0.35);
+  }
+  .badge.err, .badge.failed, .badge.completed_with_errors { color: #f87171; background: var(--err-soft); border-color: rgba(239, 68, 68, 0.35); }
+  .badge.running .dot, .badge.scanning .dot { animation: pulse 1.4s infinite ease-in-out; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(0.75); } }
+
+  /* Tabs */
+  .nav-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .tabs {
+    display: inline-flex; gap: 4px; padding: 4px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .tab {
+    background: transparent; border: none; color: var(--muted);
+    padding: 8px 16px; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+    border-radius: 9px; transition: .18s; display: inline-flex; align-items: center; gap: 7px;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    color: #fff; background: linear-gradient(135deg, rgba(59,130,246,0.9), rgba(37,99,235,0.9));
+    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.32);
+  }
+  .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: none; }
+  .tab-dot.show { display: inline-block; }
+  .tab-panel { display: none; animation: fadeIn .2s ease; }
+  .tab-panel.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Buttons */
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border-strong);
+    padding: 8px 14px; border-radius: 9px; font-size: 0.85rem; cursor: pointer; font-weight: 600;
+    transition: .15s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent-bright); background: rgba(59, 130, 246, 0.14); }
+  button:disabled { opacity: .42; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(135deg, #3b82f6, #2563eb); border-color: rgba(96, 165, 250, 0.5); color: #fff;
+    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.28);
+  }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.success {
+    background: linear-gradient(135deg, #22c55e, #16a34a); border-color: rgba(74, 222, 128, 0.45); color: #fff;
+    box-shadow: 0 4px 14px rgba(34, 197, 94, 0.26);
+  }
+  button.success:hover:not(:disabled) { filter: brightness(1.07); }
+  button.danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.42); color: #fca5a5; }
+  button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.25); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--text); background: var(--card2); border-color: var(--border); }
+  button.sm { padding: 6px 11px; font-size: 0.8rem; border-radius: 8px; }
+
+  /* Cards & Grids */
+  .card {
+    background: var(--card); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 20px; margin-bottom: 16px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+
+  /* Guided Onboarding Hero */
+  .guide-card {
+    background: linear-gradient(145deg, rgba(23, 37, 84, 0.58), rgba(16, 24, 42, 0.88));
+    border: 1px solid rgba(96, 165, 250, 0.34);
+    border-radius: 16px; padding: 22px; margin-bottom: 18px;
+    box-shadow: 0 14px 40px rgba(30, 58, 138, 0.22);
+  }
+  .guide-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .guide-title { margin: 0; font-size: 1.12rem; font-weight: 700; color: #fff; }
+  .guide-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .micro-pill {
+    font-size: 0.76rem; color: #cbd5e1; background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--border); padding: 3px 10px; border-radius: 999px;
+  }
+  .steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 12px; margin-top: 14px; }
+  .step-box {
+    background: rgba(10, 16, 30, 0.66); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    transition: .18s;
+  }
+  .step-box.active-step {
+    border-color: rgba(96, 165, 250, 0.75);
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 8px 24px rgba(59, 130, 246, 0.16);
+    background: rgba(23, 37, 84, 0.42);
+  }
+  .step-box.done-step { border-color: rgba(34, 197, 94, 0.35); background: rgba(20, 83, 45, 0.16); }
+  .step-top { display: flex; align-items: center; gap: 9px; }
+  .step-num {
+    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center; font-size: 0.78rem; font-weight: 700;
+    background: var(--card2); border: 1px solid var(--border-strong); color: var(--muted);
+  }
+  .step-box.active-step .step-num { background: var(--accent); border-color: var(--accent-bright); color: #fff; }
+  .step-box.done-step .step-num { background: var(--ok); border-color: #4ade80; color: #052e16; }
+  .step-title { font-size: 0.9rem; font-weight: 700; color: #f8fafc; }
+  .step-desc { font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+
+  /* KPI Stat Cards */
+  .stat {
+    background: var(--card); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .stat-head { display: flex; justify-content: space-between; align-items: center; }
+  .stat .label { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+  .stat .icon { width: 30px; height: 30px; border-radius: 8px; background: var(--card2); display: grid; place-items: center; color: var(--accent-bright); }
+  .stat .val { font-size: 1.45rem; font-weight: 750; letter-spacing: -0.02em; margin-top: 2px; }
+  .stat .sub { color: var(--muted); font-size: 0.79rem; }
+
+  /* Progress Bars */
+  .progress-hero-pct { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.03em; background: linear-gradient(90deg, #93c5fd, #4ade80); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .bar-bg { background: rgba(15, 23, 42, 0.9); height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill {
+    background: linear-gradient(90deg, #3b82f6, #06b6d4, #22c55e);
+    background-size: 200% 100%;
+    height: 100%; width: 0%; border-radius: 999px; transition: width .45s ease;
+  }
+  .bar-fill.active-shimmer { animation: shimmer 2.4s linear infinite; }
+  @keyframes shimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+  .bar-sm { height: 7px; margin-top: 6px; }
+
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  h2 { margin: 0 0 12px; font-size: 1.02rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  h3 { margin: 0 0 4px; font-size: 0.96rem; font-weight: 700; }
+
+  /* Preset Chips */
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .preset-chip {
+    background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); color: #cbd5e1;
+    padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: .15s;
+  }
+  .preset-chip:hover { border-color: var(--accent-bright); color: #fff; background: rgba(59, 130, 246, 0.16); }
+
+  /* Forms */
+  label { display: block; font-size: 0.81rem; color: var(--muted); margin: 11px 0 5px; font-weight: 600; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border-strong);
+    background: rgba(7, 11, 20, 0.8); color: var(--text); font-size: 0.88rem; font-family: inherit; transition: .15s;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent-bright); box-shadow: 0 0 0 3px var(--accent-glow); }
+  textarea { min-height: 82px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
+  .checkbox-row { display: flex; align-items: center; gap: 9px; margin-top: 14px; }
+  .checkbox-row input { width: auto; accent-color: var(--accent); transform: scale(1.1); }
+
+  .upload-drop {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    border: 1px dashed rgba(96, 165, 250, 0.45); background: rgba(59, 130, 246, 0.06);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 6px;
+  }
+  .upload-drop input[type=file] { font-size: 0.8rem; color: var(--muted); max-width: 240px; }
+
+  .auth-box {
+    background: rgba(59, 130, 246, 0.09); border: 1px solid rgba(96, 165, 250, 0.36);
+    border-radius: 11px; padding: 13px 15px; margin-top: 12px;
+  }
+  .code-pill {
+    display: inline-block; font-family: ui-monospace, Consolas, monospace; font-size: 1.28rem; font-weight: 800;
+    letter-spacing: 0.14em; background: var(--bg); border: 1px solid var(--accent-bright);
+    padding: 6px 14px; border-radius: 9px; color: #fff; margin: 6px 8px 6px 0;
+  }
+  .help-box {
+    margin-top: 12px; background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 13px; font-size: 0.82rem; color: var(--muted);
+  }
   .help-box summary { cursor: pointer; color: #93c5fd; font-weight: 600; }
   .help-box ol { margin: 8px 0 2px; padding-left: 18px; }
   .help-box li { margin-bottom: 4px; }
   .help-box a { color: #93c5fd; }
   .hint { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: #1e293b; border: 1px solid var(--accent);
-           color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 0.88rem; display: none; z-index: 99; max-width: 420px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
-  .toast.err { border-color: var(--err); background: #2c1418; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; }
+  .readiness-bar {
+    display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 600;
+    padding: 8px 11px; border-radius: 9px; margin: 10px 0 4px;
+  }
+  .readiness-bar.ready { background: var(--ok-soft); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3); }
+  .readiness-bar.pending { background: var(--warn-soft); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.3); }
+
+  .empty-state {
+    text-align: center; padding: 26px 16px; color: var(--muted);
+    background: rgba(7, 11, 20, 0.45); border: 1px dashed var(--border); border-radius: 11px;
+  }
+  .empty-state strong { color: var(--text); }
+
+  .toast {
+    position: fixed; bottom: 22px; right: 22px; background: #172554; border: 1px solid var(--accent-bright);
+    color: #fff; padding: 12px 18px; border-radius: 11px; font-size: 0.87rem; font-weight: 500;
+    display: none; z-index: 99; max-width: 440px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  }
+  .toast.err { border-color: var(--err); background: #450a0a; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.81rem; }
   .muted { color: var(--muted); }
   .err-text { color: #fca5a5; word-break: break-word; }
   .ok-text { color: #86efac; }
-  .log-box { max-height: 230px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
-  .log-line { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .log-box { max-height: 240px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.79rem; }
+  .log-line { padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
   .lvl-INFO { color: #93c5fd; } .lvl-WARN { color: #fcd34d; } .lvl-ERROR { color: #fca5a5; }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <!-- ==================== HEADER ==================== -->
   <header>
-    <div>
-      <h1>
-        CloudBridge
-        <span id="routeBadge" class="route">...</span>
-        <span id="stateBadge" class="badge">idle</span>
-      </h1>
-      <div class="subtitle" id="statusMsg">Ready — configure your drives in Setup &amp; Accounts, then start migrating.</div>
+    <div class="brand-row">
+      <div class="logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M6.5 15.5H17.5C19.43 15.5 21 13.93 21 12C21 10.22 19.67 8.75 17.95 8.53C17.34 5.93 15.01 4 12.22 4C9.12 4 6.57 6.38 6.32 9.42C4.43 9.75 3 11.4 3 13.38C3 14.55 3.95 15.5 5.12 15.5H6.5Z" fill="#60A5FA"/>
+          <path d="M6 19H16.5M16.5 19L14 16.8M16.5 19L14 21.2" stroke="#4ADE80" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>
+          CloudBridge
+          <span id="routeBadge" class="route-pill" onclick="switchTab('setup')" title="Click to change Source or Destination">...</span>
+          <span id="stateBadge" class="badge"><span class="dot"></span><span id="stateText">idle</span></span>
+        </h1>
+        <div class="subtitle" id="statusMsg">Zero-disk streaming cloud drive migration</div>
+      </div>
     </div>
+
     <div class="actions">
+      <button class="ghost sm" id="guideToggleBtn" onclick="toggleGuide()" title="Show or hide the first-time setup checklist">? Guide</button>
       <button id="scanBtn" onclick="doPost('/api/scan')">Scan Source</button>
       <button id="startBtn" class="success" onclick="doPost('/api/start')">Start Migration</button>
       <button id="pauseBtn" onclick="doPost('/api/pause')" style="display:none">Pause</button>
       <button id="resumeBtn" class="primary" onclick="doPost('/api/resume')" style="display:none">Resume</button>
       <button id="stopBtn" class="danger" onclick="doPost('/api/stop')" style="display:none">Stop</button>
-      <button onclick="doPost('/api/retry-failed')">Retry Failed</button>
     </div>
   </header>
 
-  <nav class="tabs">
-    <button class="tab active" data-tab="dashboard" onclick="switchTab('dashboard')">Migration Dashboard</button>
-    <button class="tab" data-tab="setup" onclick="switchTab('setup')">Setup &amp; Accounts</button>
-    <button class="tab" data-tab="settings" onclick="switchTab('settings')">Settings &amp; Background Service</button>
-  </nav>
+  <!-- ==================== NAVIGATION TABS ==================== -->
+  <div class="nav-bar">
+    <nav class="tabs">
+      <button class="tab active" data-tab="dashboard" onclick="switchTab('dashboard')">Migration Dashboard</button>
+      <button class="tab" data-tab="setup" onclick="switchTab('setup')">Setup &amp; Accounts <span id="setupDot" class="tab-dot"></span></button>
+      <button class="tab" data-tab="settings" onclick="switchTab('settings')">Settings &amp; Background Service</button>
+    </nav>
+    <div id="headerReadiness" class="muted" style="font-size:0.82rem;"></div>
+  </div>
 
   <!-- ==================== TAB 1: MIGRATION DASHBOARD ==================== -->
   <section id="tab-dashboard" class="tab-panel active">
+    <!-- Smart First-Time Guided Onboarding -->
+    <div id="guideCard" class="guide-card" style="display:none;">
+      <div class="guide-header">
+        <div>
+          <h2 class="guide-title">Getting Started — Migrate Your Cloud Drive in 4 Safe Steps</h2>
+          <div class="guide-pills">
+            <span class="micro-pill">⚡ 0 bytes temp disk used (streams in RAM)</span>
+            <span class="micro-pill">♻️ Mid-file resume after pauses &amp; reboots</span>
+            <span class="micro-pill">🔒 Credentials stay 100% on your PC</span>
+          </div>
+        </div>
+        <button class="ghost sm" onclick="dismissGuide()">Hide Guide</button>
+      </div>
+      <div class="steps-grid" id="onboardingSteps"></div>
+    </div>
+
+    <!-- Overall Progress Hero -->
     <div class="card">
-      <div class="row-between">
-        <strong>Overall Migration Progress</strong>
-        <span id="pctLabel" class="mono">0.00%</span>
+      <div class="row-between" style="margin-bottom:6px;">
+        <div>
+          <strong style="font-size:0.96rem;">Overall Migration Progress</strong>
+          <div id="bytesLabel" class="muted" style="font-size:0.84rem; margin-top:2px;">0 B / 0 B transferred</div>
+        </div>
+        <div style="text-align:right;">
+          <div id="pctLabel" class="progress-hero-pct">0.00%</div>
+          <div id="etaLabel" class="muted" style="font-size:0.8rem;">ETA: --</div>
+        </div>
       </div>
       <div class="bar-bg"><div id="overallBar" class="bar-fill"></div></div>
-      <div class="row-between" style="margin-top:8px; margin-bottom:0;">
-        <span id="bytesLabel" class="muted">0 B / 0 B</span>
-        <span id="etaLabel" class="muted">ETA: --</span>
+    </div>
+
+    <!-- 4 KPI Cards -->
+    <div class="grid">
+      <div class="stat">
+        <div class="stat-head"><span class="label">Live Speed (60s)</span><span class="icon">⚡</span></div>
+        <div class="val" id="speedVal">0 B/s</div>
+        <div class="sub">Direct RAM chunk stream</div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span class="label">Files Completed</span><span class="icon" style="color:#4ade80;">✓</span></div>
+        <div class="val" id="completedVal">0</div>
+        <div class="sub" id="pendingSub">0 pending</div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span class="label">24h Upload Volume</span><span class="icon" style="color:#38bdf8;">◔</span></div>
+        <div class="val" id="quotaVal">0 B</div>
+        <div class="sub" id="quotaSub">Safety cap</div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span class="label">Failed / Skipped</span><span class="icon" style="color:#fbbf24;">⚑</span></div>
+        <div class="val" id="failedVal">0 / 0</div>
+        <div class="sub" id="failedSub">Auto-retried on transient errors</div>
       </div>
     </div>
 
-    <div class="grid">
-      <div class="stat"><div class="label">Speed (60s avg)</div><div class="val" id="speedVal">0 B/s</div><div class="sub">Direct RAM stream (0 temp disk)</div></div>
-      <div class="stat"><div class="label">Files Completed</div><div class="val" id="completedVal">0</div><div class="sub" id="pendingSub">0 pending</div></div>
-      <div class="stat"><div class="label">24h Uploaded</div><div class="val" id="quotaVal">0 B</div><div class="sub" id="quotaSub">Safety cap</div></div>
-      <div class="stat"><div class="label">Failed / Skipped</div><div class="val" id="failedVal">0 / 0</div><div class="sub">Auto-retried on transient errors</div></div>
-    </div>
-
+    <!-- Active Streams -->
     <div class="card">
-      <h2>Active File Streams</h2>
-      <div id="activeList" class="muted">No files currently streaming. Configure accounts in <strong>Setup &amp; Accounts</strong>, then click <strong>Start Migration</strong>.</div>
+      <div class="row-between">
+        <h2 style="margin:0;">Active File Streams</h2>
+        <button id="retryInlineBtn" class="sm" onclick="doPost('/api/retry-failed')" style="display:none;">Retry Failed Files</button>
+      </div>
+      <div id="activeList"></div>
     </div>
 
+    <!-- Failed Files Table -->
     <div class="card" id="failedCard" style="display:none">
-      <h2>Failed Files</h2>
+      <div class="row-between">
+        <h2 style="margin:0;">Failed Files</h2>
+        <button class="sm primary" onclick="doPost('/api/retry-failed')">Retry All Failed</button>
+      </div>
       <table>
         <thead><tr><th>Path</th><th>Size</th><th>Retries</th><th>Error</th></tr></thead>
         <tbody id="failedBody"></tbody>
       </table>
     </div>
 
+    <!-- Recent Activity -->
     <div class="card">
       <h2>Recent Activity</h2>
-      <div id="eventsBox" class="log-box"></div>
+      <div id="eventsBox" class="log-box"><div class="muted">Activity events will appear here once you configure or start a scan.</div></div>
     </div>
   </section>
 
@@ -181,23 +432,38 @@ WEB_UI_HTML = """<!DOCTYPE html>
   <section id="tab-setup" class="tab-panel">
     <div class="card">
       <div class="row-between">
-        <h2>1. Choose Source &amp; Destination Drives</h2>
+        <div>
+          <h2 style="margin:0;">Step 1 — Pick Your Source &amp; Destination</h2>
+          <div class="hint">Choose a quick preset or mix any of the 13 built-in cloud providers (plus 70+ via rclone).</div>
+        </div>
         <div class="actions">
           <button class="primary" onclick="saveSetup()">Save Configuration</button>
           <button onclick="testConnections()">Test Both Connections</button>
+          <button class="success" id="goDashBtn" onclick="switchTab('dashboard')" style="display:none;">Ready — Go to Dashboard →</button>
         </div>
       </div>
+
+      <div class="presets">
+        <button class="preset-chip" onclick="applyPreset('onedrive','gdrive',700)">OneDrive → Google Drive</button>
+        <button class="preset-chip" onclick="applyPreset('onedrive','protondrive',0)">OneDrive → Proton Drive</button>
+        <button class="preset-chip" onclick="applyPreset('gdrive','jottacloud',0)">Google Drive → Jottacloud</button>
+        <button class="preset-chip" onclick="applyPreset('dropbox','gdrive',700)">Dropbox → Google Drive</button>
+        <button class="preset-chip" onclick="applyPreset('onedrive','pcloud',0)">OneDrive → pCloud</button>
+        <button class="preset-chip" onclick="applyPreset('onedrive','local',0)">OneDrive → Local / NAS</button>
+        <button class="preset-chip" onclick="applyPreset('dropbox','s3',0)">Dropbox → S3 / B2 / R2</button>
+      </div>
+
       <div class="grid-2">
         <div>
           <label>Source Provider (Transfer FROM)</label>
           <select id="srcProvider" onchange="renderProviderCards()"></select>
           <label>Source Subfolder (optional — leave blank for entire drive)</label>
-          <input type="text" id="srcPath" placeholder="e.g. Photos/2024 or leave empty for full drive" />
+          <input type="text" id="srcPath" placeholder="Leave empty for full drive, or e.g. Photos/2024" />
         </div>
         <div>
           <label>Destination Provider (Transfer TO)</label>
           <select id="dstProvider" onchange="renderProviderCards()"></select>
-          <label>Destination Root Folder / Prefix (leave blank for root)</label>
+          <label>Destination Root Folder / Prefix (leave blank for drive root)</label>
           <input type="text" id="dstPath" placeholder="e.g. CloudBridge Migration" />
         </div>
       </div>
@@ -213,9 +479,11 @@ WEB_UI_HTML = """<!DOCTYPE html>
       <div class="card">
         <h2>Transfer Performance &amp; Safety</h2>
         <label>Chunk Size (MB) — auto-aligned to destination provider</label>
-        <input type="number" id="cfgChunkMb" min="1" max="128" />
-        <label>Parallel File Streams (RAM ≈ concurrency × chunk size)</label>
-        <input type="number" id="cfgConcurrency" min="1" max="16" />
+        <input type="number" id="cfgChunkMb" min="1" max="128" oninput="updateRamEstimate()" />
+        <label>Parallel File Streams</label>
+        <input type="number" id="cfgConcurrency" min="1" max="16" oninput="updateRamEstimate()" />
+        <div id="ramEstimate" class="hint ok-text"></div>
+
         <label>Max Bandwidth Cap (Mbps — 0 = unlimited)</label>
         <input type="number" id="cfgBandwidth" min="0" step="1" />
         <label>Rolling 24h Upload Safety Limit (GB — 700 recommended for Google Drive, 0 = off)</label>
@@ -226,29 +494,41 @@ WEB_UI_HTML = """<!DOCTYPE html>
         <textarea id="cfgSkipPatterns"></textarea>
         <div class="checkbox-row">
           <input type="checkbox" id="cfgVerifyExisting" />
-          <label for="cfgVerifyExisting" style="margin:0; color:var(--text);">Check destination for existing files (avoid duplicates)</label>
+          <label for="cfgVerifyExisting" style="margin:0; color:var(--text);">Check destination for existing files (avoid duplicates on re-runs)</label>
         </div>
         <div class="actions" style="margin-top:16px;">
           <button class="primary" onclick="saveSettings()">Save Performance Settings</button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="row-between">
-          <h2>Background Auto-Start Service</h2>
-          <span id="svcBadge" class="badge">checking</span>
+      <div>
+        <div class="card">
+          <div class="row-between">
+            <h2 style="margin:0;">Windows Background Auto-Start</h2>
+            <span id="svcBadge" class="badge"><span class="dot"></span><span id="svcText">checking</span></span>
+          </div>
+          <p class="muted" id="svcMsg" style="margin-top:0; font-size:0.86rem;">Checking background service status...</p>
+          <p class="hint">
+            Installs a user-level Windows Scheduled Task (no admin rights needed) that starts CloudBridge quietly
+            in your system tray whenever you sign in and resumes transfers automatically across reboots.
+          </p>
+          <div class="actions" style="margin-top:14px;">
+            <button class="primary" id="svcInstallBtn" onclick="svcAction('/api/service/install')">Install &amp; Enable Auto-Start</button>
+            <button id="svcStartBtn" onclick="svcAction('/api/service/start')">Start Now</button>
+            <button id="svcStopBtn" onclick="svcAction('/api/service/stop')">Stop</button>
+            <button class="danger" id="svcUninstallBtn" onclick="svcAction('/api/service/uninstall')">Uninstall</button>
+          </div>
         </div>
-        <p class="muted" id="svcMsg" style="margin-top:0;">Checking background service status...</p>
-        <p class="hint">
-          When enabled on Windows, CloudBridge registers a user-level Scheduled Task (no admin rights required)
-          that launches quietly in the background at login, keeps this dashboard available at
-          <span class="mono">http://127.0.0.1:8765</span>, and automatically resumes transfers across reboots.
-        </p>
-        <div class="actions" style="margin-top:16px;">
-          <button class="primary" id="svcInstallBtn" onclick="svcAction('/api/service/install')">Install &amp; Enable Auto-Start</button>
-          <button id="svcStartBtn" onclick="svcAction('/api/service/start')">Start Now</button>
-          <button id="svcStopBtn" onclick="svcAction('/api/service/stop')">Stop</button>
-          <button class="danger" id="svcUninstallBtn" onclick="svcAction('/api/service/uninstall')">Uninstall</button>
+
+        <div class="card">
+          <div class="row-between">
+            <h2 style="margin:0;">Encrypted Bridge Engine (rclone)</h2>
+            <span id="rcBadge" class="badge"><span class="dot"></span><span id="rcText">checking</span></span>
+          </div>
+          <p class="muted" id="rcMsg" style="margin-top:0; font-size:0.86rem;">Used only for Proton Drive, Jottacloud, MEGA, iCloud &amp; 70+ extra hosters.</p>
+          <div class="actions" style="margin-top:12px;">
+            <button class="primary sm" id="rcInstallBtn" onclick="installRclone(this)">Download &amp; Install Engine</button>
+          </div>
         </div>
       </div>
     </div>
@@ -260,6 +540,8 @@ WEB_UI_HTML = """<!DOCTYPE html>
 <script>
 let CONFIG = null;
 let LAST_STATUS = null;
+let GUIDE_DISMISSED = false;
+let GUIDE_FORCED = false;
 
 function toast(msg, isErr=false) {
   const el = document.getElementById('toast');
@@ -292,6 +574,22 @@ function switchTab(name) {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
 }
+function toggleGuide() {
+  const card = document.getElementById('guideCard');
+  const visible = card.style.display !== 'none';
+  if (visible) { GUIDE_DISMISSED = true; GUIDE_FORCED = false; card.style.display = 'none'; }
+  else { GUIDE_DISMISSED = false; GUIDE_FORCED = true; switchTab('dashboard'); card.style.display = 'block'; }
+}
+function dismissGuide() {
+  GUIDE_DISMISSED = true;
+  GUIDE_FORCED = false;
+  document.getElementById('guideCard').style.display = 'none';
+}
+function updateRamEstimate() {
+  const mb = Number(document.getElementById('cfgChunkMb').value) || 8;
+  const cc = Number(document.getElementById('cfgConcurrency').value) || 3;
+  document.getElementById('ramEstimate').textContent = `Estimated streaming memory: ~${mb * cc} MB RAM · 0 bytes temp disk`;
+}
 
 async function doPost(url, body=null) {
   try {
@@ -312,6 +610,22 @@ async function doPost(url, body=null) {
   } catch (e) {
     toast('Request failed: ' + e, true);
   }
+}
+
+async function applyPreset(src, dst, dailyLimitGb) {
+  document.getElementById('srcProvider').value = src;
+  document.getElementById('dstProvider').value = dst;
+  document.getElementById('cfgDailyLimit').value = dailyLimitGb;
+  renderProviderCards();
+  await saveSetup(true);
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ daily_upload_limit_gb: dailyLimitGb }),
+  });
+  toast(`Route set: ${src} → ${dst}. Fill in the two cards below!`);
+  await loadConfig();
+  await refreshStatus();
 }
 
 async function loadConfig() {
@@ -336,6 +650,7 @@ async function loadConfig() {
   document.getElementById('cfgMaxRetries').value = CONFIG.max_retries;
   document.getElementById('cfgSkipPatterns').value = (CONFIG.skip_patterns || []).join('\\n');
   document.getElementById('cfgVerifyExisting').checked = !!CONFIG.verify_existing_on_dest;
+  updateRamEstimate();
 
   renderProviderCards();
 }
@@ -344,46 +659,45 @@ const PROVIDER_HELP = {
   onedrive: `<details class="help-box"><summary>How to get a free OneDrive Client ID (2 min)</summary><ol>
     <li>Open <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank">Azure App Registrations</a> and click <strong>New registration</strong>.</li>
     <li>Choose <strong>Accounts in any organizational directory and personal Microsoft accounts</strong> (<code>common</code>), leave Redirect URI blank, click Register.</li>
-    <li>Copy <strong>Application (client) ID</strong> below.</li>
+    <li>Copy <strong>Application (client) ID</strong> above.</li>
     <li>In <strong>Authentication → Advanced settings</strong>, enable <strong>Allow public client flows = Yes</strong> and Save.</li>
   </ol></details>`,
   gdrive: `<details class="help-box"><summary>How to get Google Drive credentials.json (3 min)</summary><ol>
     <li>Open <a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a>, create a project, and enable <strong>Google Drive API</strong>.</li>
     <li>In <strong>OAuth consent screen</strong> choose External (Testing mode) and add your Gmail under <strong>Test users</strong>.</li>
-    <li>Create <strong>OAuth client ID → Desktop app</strong>, download the JSON, and upload it directly below.</li>
+    <li>Create <strong>OAuth client ID → Desktop app</strong>, download the JSON, and drop it in the box above.</li>
   </ol></details>`,
   dropbox: `<details class="help-box"><summary>How to get a Dropbox App Key (2 min)</summary><ol>
     <li>Open <a href="https://www.dropbox.com/developers/apps" target="_blank">Dropbox App Console</a> → Create app → Scoped access → Full Dropbox.</li>
     <li>Under <strong>Permissions</strong> enable <code>files.metadata.read/write</code>, <code>files.content.read/write</code>, <code>account_info.read</code>.</li>
-    <li>Under <strong>Settings → Redirect URIs</strong> add <code>http://127.0.0.1:53682/callback</code> and copy your <strong>App key</strong> below.</li>
+    <li>Under <strong>Settings → Redirect URIs</strong> add <code>http://127.0.0.1:53682/callback</code> and copy your <strong>App key</strong>.</li>
   </ol></details>`,
   protondrive: `<details class="help-box"><summary>How Proton Drive (E2EE) works in CloudBridge</summary><ol>
-    <li>Enter your Proton email and password (plus current 6-digit 2FA TOTP code if 2FA is enabled on your Proton account).</li>
-    <li>CloudBridge runs a local zero-disk encrypted bridge (powered by rclone's OpenPGP/SRP implementation) so files stay end-to-end encrypted without downloading your drive to disk.</li>
-    <li>Note: If your Proton account uses a separate two-password mailbox password, fill in the optional Mailbox Password box.</li>
+    <li>Enter your Proton email and password (plus current 6-digit 2FA TOTP code if 2FA is enabled).</li>
+    <li>CloudBridge runs a local zero-disk encrypted bridge (OpenPGP/SRP) so files stay end-to-end encrypted without downloading your drive to disk.</li>
   </ol></details>`,
   jottacloud: `<details class="help-box"><summary>How to get a Jottacloud Personal Login Token (1 min)</summary><ol>
     <li>Log in at <a href="https://www.jottacloud.com/web/secure" target="_blank">jottacloud.com/web/secure</a> (Account → Security).</li>
-    <li>Scroll to <strong>Personal Login Token</strong>, click <strong>Generate</strong>, and paste the token below.</li>
-    <li>CloudBridge exchanges the one-time token for a persistent OAuth refresh token automatically on first connection.</li>
+    <li>Scroll to <strong>Personal Login Token</strong>, click <strong>Generate</strong>, and paste it above.</li>
+    <li>CloudBridge exchanges the one-time token for a persistent OAuth refresh token automatically.</li>
   </ol></details>`,
   pcloud: `<details class="help-box"><summary>How to connect pCloud (US or EU)</summary><ol>
     <li>Open <a href="https://docs.pcloud.com/my_apps/" target="_blank">pCloud Developer Console</a> → Create App.</li>
-    <li>Add Redirect URI <code>http://127.0.0.1:53682/callback</code>, select your data region (US or EU), paste Client ID &amp; Secret, and click <strong>Connect pCloud</strong>.</li>
+    <li>Add Redirect URI <code>http://127.0.0.1:53682/callback</code>, select US or EU region, paste Client ID &amp; Secret, and click <strong>Connect pCloud</strong>.</li>
   </ol></details>`,
   mega: `<details class="help-box"><summary>How MEGA (E2EE) works in CloudBridge</summary><ol>
-    <li>Enter your MEGA account email and password. (Note: MEGA accounts with 2FA enabled are not supported by the rclone MEGA backend.)</li>
+    <li>Enter your MEGA account email and password. (Note: MEGA 2FA accounts are not supported by the rclone MEGA backend.)</li>
   </ol></details>`,
   icloud: `<details class="help-box"><summary>How Apple iCloud Drive works in CloudBridge</summary><ol>
-    <li>Enter your Apple ID and password. If 2FA is active, provide your iCloud trust token or run rclone's interactive setup once and select the remote under <code>rclone</code>.</li>
+    <li>Enter your Apple ID and password (and trust token if 2FA is enabled).</li>
   </ol></details>`,
   rclone: `<details class="help-box"><summary>Connect ANY of 70+ Cloud Hosters via rclone</summary><ol>
-    <li>Supports Koofr, Yandex Disk, Filen, Storj, Seafile, Azure Blob, Google Cloud Storage, Oracle Cloud, HiDrive, 1fichier, Zoho WorkDrive, FTP/SFTP, and more.</li>
-    <li>Either enter an existing rclone <strong>Remote Name</strong> (auto-detected if installed) OR enter a <strong>Backend Type</strong> (e.g. <code>koofr</code>, <code>yandex</code>, <code>sftp</code>) + <code>key=value</code> options.</li>
+    <li>Supports Koofr, Yandex Disk, Filen, Storj, Seafile, Azure Blob, GCS, Oracle Cloud, HiDrive, 1fichier, FTP/SFTP, and more.</li>
+    <li>Enter an existing rclone <strong>Remote Name</strong> OR a <strong>Backend Type</strong> (e.g. <code>koofr</code>, <code>yandex</code>) + <code>key=value</code> options.</li>
   </ol></details>`,
   box: `<details class="help-box"><summary>How to get Box OAuth credentials (2 min)</summary><ol>
     <li>Open <a href="https://app.box.com/developers/console" target="_blank">Box Developer Console</a> → Create New App → Custom App → User Authentication (OAuth 2.0).</li>
-    <li>Set Redirect URI to <code>http://127.0.0.1:53682/callback</code> and copy Client ID &amp; Client Secret below.</li>
+    <li>Set Redirect URI to <code>http://127.0.0.1:53682/callback</code> and copy Client ID &amp; Secret.</li>
   </ol></details>`,
   s3: `<details class="help-box"><summary>Endpoint examples (AWS S3, B2, R2, Wasabi, MinIO)</summary><ol>
     <li><strong>AWS S3</strong>: Leave Endpoint URL blank, set Region &amp; Bucket.</li>
@@ -401,11 +715,19 @@ const PROVIDER_HELP = {
   </ol></details>`
 };
 
-function renderProviderCard(roleLabel, pkey) {
+function renderProviderCard(roleLabel, roleKey, pkey) {
   const p = CONFIG.providers[pkey] || {};
   const meta = CONFIG.provider_catalog.find(x => x.key === pkey) || { name: pkey, auth_mode: 'none' };
   const connected = LAST_STATUS ? !!LAST_STATUS.auth_connected?.[pkey] : !!CONFIG.auth_connected?.[pkey];
   const isOauth = meta.auth_mode.startsWith('oauth');
+  const rd = LAST_STATUS?.readiness?.[roleKey];
+
+  let readinessHtml = '';
+  if (rd && (roleKey === 'source' ? CONFIG.source.provider === pkey : CONFIG.destination.provider === pkey)) {
+    readinessHtml = `<div class="readiness-bar ${rd.ready ? 'ready' : 'pending'}">
+      <span>${rd.ready ? '✓' : '→'}</span><span>${esc(rd.reason)}</span>
+    </div>`;
+  }
 
   let fieldsHtml = '';
   if (pkey === 'onedrive') {
@@ -416,9 +738,10 @@ function renderProviderCard(roleLabel, pkey) {
       <input type="text" data-prov="onedrive" data-field="tenant" value="${esc(p.tenant || 'common')}" placeholder="common" />`;
   } else if (pkey === 'gdrive') {
     fieldsHtml = `
-      <label>Upload Google OAuth credentials.json (easiest)</label>
-      <div class="actions" style="margin-bottom:6px;">
-        <input type="file" id="gdriveCredFile" accept=".json" onchange="uploadGoogleJson(this)" style="width:auto;" />
+      <label>Google OAuth credentials.json (recommended)</label>
+      <div class="upload-drop">
+        <span class="hint" style="margin:0;">Select downloaded <code>credentials.json</code></span>
+        <input type="file" id="gdriveCredFile" accept=".json" onchange="uploadGoogleJson(this)" />
       </div>
       <label>Client ID</label>
       <input type="text" data-prov="gdrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
@@ -516,13 +839,25 @@ function renderProviderCard(roleLabel, pkey) {
       <input type="text" data-prov="local" data-field="base_path" value="${esc(p.base_path || '')}" placeholder="D:\\CloudBackup" />`;
   }
 
+  let rcloneBanner = '';
+  if (meta.uses_rclone) {
+    const rc = LAST_STATUS?.rclone || CONFIG?.rclone || { installed: false };
+    rcloneBanner = rc.installed
+      ? `<div class="hint ok-text" style="margin-top:8px;">✓ Encrypted bridge engine ready (${esc(rc.version || 'rclone')})</div>`
+      : `<div class="auth-box" style="margin-top:10px;">
+           <div><strong>One-Time Bridge Engine Required</strong></div>
+           <div class="hint" style="margin-bottom:8px;">${esc(meta.name)} uses the open-source rclone protocol engine for zero-disk encrypted streaming.</div>
+           <button class="primary sm" onclick="installRclone(this)">Download &amp; Install Engine Automatically</button>
+         </div>`;
+  }
+
   let oauthHtml = '';
   if (isOauth) {
     oauthHtml = `
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
         <div class="row-between" style="margin-bottom:6px;">
           <strong>Account Sign-In</strong>
-          <span class="badge ${connected ? 'ok' : 'warn'}" id="authBadge-${pkey}">${connected ? 'Connected' : 'Not Connected'}</span>
+          <span class="badge ${connected ? 'ok' : 'warn'}" id="authBadge-${pkey}"><span class="dot"></span>${connected ? 'Connected' : 'Not Connected'}</span>
         </div>
         <div class="actions">
           <button class="primary sm" onclick="connectOAuth('${pkey}')">${connected ? 'Reconnect Account' : 'Connect ' + esc(meta.name)}</button>
@@ -532,22 +867,11 @@ function renderProviderCard(roleLabel, pkey) {
       </div>`;
   }
 
-  let rcloneBanner = '';
-  if (meta.uses_rclone) {
-    const rc = LAST_STATUS?.rclone || CONFIG?.rclone || { installed: false };
-    rcloneBanner = rc.installed
-      ? `<div class="hint ok-text" style="margin-top:10px;">✓ Bridge engine ready (${esc(rc.version || 'rclone')})</div>`
-      : `<div class="auth-box" style="margin-top:10px;">
-           <div><strong>One-time Bridge Engine Required</strong></div>
-           <div class="hint" style="margin-bottom:8px;">${esc(meta.name)} uses the open-source rclone E2EE/protocol engine to stream without disk buffering.</div>
-           <button class="primary sm" onclick="installRclone(this)">Download &amp; Install Engine Automatically</button>
-         </div>`;
-  }
-
   return `<div class="card">
-    <div class="row-between">
+    <div class="row-between" style="margin-bottom:4px;">
       <div><h3>${esc(roleLabel)}: ${esc(meta.name)}</h3><div class="hint">${esc(meta.description)}</div></div>
     </div>
+    ${readinessHtml}
     ${rcloneBanner}
     ${fieldsHtml}
     ${PROVIDER_HELP[pkey] || ''}
@@ -561,9 +885,11 @@ function renderProviderCards() {
   const dst = document.getElementById('dstProvider').value;
   const box = document.getElementById('providerCards');
   if (src === dst) {
-    box.innerHTML = renderProviderCard('Source & Destination', src);
+    box.innerHTML = renderProviderCard('Step 2 — Source & Destination', 'source', src);
   } else {
-    box.innerHTML = renderProviderCard('2. Source Account', src) + renderProviderCard('3. Destination Account', dst);
+    box.innerHTML =
+      renderProviderCard('Step 2 — Source Drive', 'source', src) +
+      renderProviderCard('Step 3 — Destination Drive', 'destination', dst);
   }
   updateOAuthBoxes();
 }
@@ -595,9 +921,9 @@ async function saveSetup(silent=false) {
     return false;
   }
   CONFIG = d;
-  if (!silent) toast('Configuration saved to config.yaml!');
-  renderProviderCards();
+  if (!silent) toast('Configuration saved!');
   await refreshStatus();
+  renderProviderCards();
   return true;
 }
 
@@ -642,12 +968,12 @@ async function uploadGoogleJson(inputEl) {
   } else {
     CONFIG = d;
     toast('Google credentials.json imported! Now click Connect Google Drive.');
+    await refreshStatus();
     renderProviderCards();
   }
 }
 
 async function connectOAuth(provider) {
-  // Always save typed client_id / app_key first!
   const ok = await saveSetup(true);
   if (!ok) return;
   const r = await fetch('/api/auth/' + provider + '/start', { method: 'POST' });
@@ -656,9 +982,7 @@ async function connectOAuth(provider) {
     toast(d.error || 'Could not start OAuth login', true);
     return;
   }
-  if (d.auth_url) {
-    window.open(d.auth_url, '_blank');
-  }
+  if (d.auth_url) window.open(d.auth_url, '_blank');
   await refreshStatus();
 }
 
@@ -682,6 +1006,9 @@ async function testConnections() {
     ? `<div class="ok-text">✓ <strong>${label}</strong>: ${esc(info.provider)} (${esc(info.account)}) — Used: ${fmtBytes(info.used_bytes)}${info.total_bytes ? ' / ' + fmtBytes(info.total_bytes) : ''}</div>`
     : `<div class="err-text">✗ <strong>${label}</strong>: ${esc(info.provider)} — ${esc(info.error)}</div>`;
   box.innerHTML = fmtOne('Source', d.source) + fmtOne('Destination', d.destination);
+  if (d.source.ok && d.destination.ok) {
+    toast('Both drives connected! You are ready to scan & migrate.');
+  }
 }
 
 async function svcAction(url) {
@@ -706,6 +1033,86 @@ async function installRclone(btn) {
     toast('Install failed: ' + e, true);
     if (btn) { btn.disabled = false; btn.textContent = 'Retry Install Engine'; }
   }
+}
+
+function renderOnboarding(d) {
+  const s = d.summary;
+  const rdSrc = d.readiness?.source || { ready: false, reason: 'Configure source drive' };
+  const rdDst = d.readiness?.destination || { ready: false, reason: 'Configure destination drive' };
+  const bothReady = rdSrc.ready && rdDst.ready;
+  const scanned = !!s.last_scan_completed_at || s.total_files > 0;
+  const started = s.counts.completed > 0 || s.counts.in_progress > 0 || (d.busy && d.mode === 'run');
+
+  const card = document.getElementById('guideCard');
+  const shouldAutoShow = !started;
+  if (GUIDE_FORCED || (shouldAutoShow && !GUIDE_DISMISSED)) {
+    card.style.display = 'block';
+  } else if (!GUIDE_FORCED) {
+    card.style.display = 'none';
+  }
+
+  document.getElementById('setupDot').classList.toggle('show', !bothReady);
+  document.getElementById('goDashBtn').style.display = bothReady ? 'inline-flex' : 'none';
+
+  const hdrRd = document.getElementById('headerReadiness');
+  if (bothReady) {
+    hdrRd.innerHTML = '<span class="ok-text">✓ Source &amp; Destination ready</span>';
+  } else {
+    const missing = !rdSrc.ready ? `Source: ${rdSrc.reason}` : `Destination: ${rdDst.reason}`;
+    hdrRd.innerHTML = `<span style="color:#fcd34d;">Next step → ${esc(missing)}</span>`;
+  }
+
+  const activeIdx = !bothReady ? 2 : (!scanned ? 3 : (!started ? 4 : 5));
+  const stepClass = (n, done) => done ? 'step-box done-step' : (activeIdx === n ? 'step-box active-step' : 'step-box');
+
+  const srcName = CONFIG?.provider_catalog?.find(x => x.key === d.source)?.name || d.source;
+  const dstName = CONFIG?.provider_catalog?.find(x => x.key === d.destination)?.name || d.destination;
+
+  document.getElementById('onboardingSteps').innerHTML = `
+    <div class="${stepClass(1, true)}">
+      <div>
+        <div class="step-top"><span class="step-num">✓</span><span class="step-title">Choose Your Route</span></div>
+        <div class="step-desc" style="margin-top:6px;"><strong>${esc(srcName)}</strong> → <strong>${esc(dstName)}</strong></div>
+      </div>
+      <button class="sm" onclick="switchTab('setup')">Change Drives</button>
+    </div>
+
+    <div class="${stepClass(2, bothReady)}">
+      <div>
+        <div class="step-top"><span class="step-num">${bothReady ? '✓' : '2'}</span><span class="step-title">Connect Accounts</span></div>
+        <div class="step-desc" style="margin-top:6px;">
+          ${bothReady
+            ? 'Both source &amp; destination credentials are configured.'
+            : `<div><strong>From:</strong> ${esc(rdSrc.reason)}</div><div><strong>To:</strong> ${esc(rdDst.reason)}</div>`}
+        </div>
+      </div>
+      <button class="sm ${activeIdx === 2 ? 'primary' : ''}" onclick="switchTab('setup')">${bothReady ? 'Review Setup' : 'Open Setup Wizard →'}</button>
+    </div>
+
+    <div class="${stepClass(3, scanned)}">
+      <div>
+        <div class="step-top"><span class="step-num">${scanned ? '✓' : '3'}</span><span class="step-title">Dry-Run Scan</span></div>
+        <div class="step-desc" style="margin-top:6px;">
+          ${scanned
+            ? `Indexed <strong>${s.total_files.toLocaleString()}</strong> files (${fmtBytes(s.total_bytes)}) — 0 bytes downloaded.`
+            : 'Preview total files &amp; GB safely before uploading anything.'}
+        </div>
+      </div>
+      <button class="sm ${activeIdx === 3 ? 'primary' : ''}" onclick="doPost('/api/scan')" ${(!bothReady || d.busy) ? 'disabled' : ''}>${scanned ? 'Rescan Source' : 'Run Safe Scan'}</button>
+    </div>
+
+    <div class="${stepClass(4, started)}">
+      <div>
+        <div class="step-top"><span class="step-num">${started ? '✓' : '4'}</span><span class="step-title">Stream Migration</span></div>
+        <div class="step-desc" style="margin-top:6px;">
+          ${started
+            ? 'Transfer active/recorded. Safe to pause or close anytime.'
+            : 'Streams chunks directly in RAM and resumes mid-file if interrupted.'}
+        </div>
+      </div>
+      <button class="sm ${activeIdx === 4 ? 'success' : ''}" onclick="doPost('/api/start')" ${(!bothReady || d.busy) ? 'disabled' : ''}>${started ? 'Running / Resume' : 'Start Migration'}</button>
+    </div>
+  `;
 }
 
 function updateOAuthBoxes() {
@@ -736,7 +1143,7 @@ function updateOAuthBoxes() {
     for (const [prov, isConn] of Object.entries(LAST_STATUS.auth_connected)) {
       const b = document.getElementById('authBadge-' + prov);
       if (b) {
-        b.textContent = isConn ? 'Connected' : 'Not Connected';
+        b.innerHTML = `<span class="dot"></span>${isConn ? 'Connected' : 'Not Connected'}`;
         b.className = 'badge ' + (isConn ? 'ok' : 'warn');
       }
     }
@@ -750,45 +1157,54 @@ async function refreshStatus() {
     LAST_STATUS = d;
     const s = d.summary;
 
-    document.getElementById('routeBadge').textContent = (s.source_provider || d.source) + ' → ' + (s.dest_provider || d.destination);
+    const srcLabel = s.source_provider || CONFIG?.provider_catalog?.find(x => x.key === d.source)?.name || d.source;
+    const dstLabel = s.dest_provider || CONFIG?.provider_catalog?.find(x => x.key === d.destination)?.name || d.destination;
+    document.getElementById('routeBadge').textContent = srcLabel + '  ➔  ' + dstLabel;
+
     const badge = document.getElementById('stateBadge');
-    badge.textContent = s.engine_state;
     badge.className = 'badge ' + s.engine_state;
-    document.getElementById('statusMsg').textContent = s.status_message || 'Ready';
+    document.getElementById('stateText').textContent = s.engine_state.replace(/_/g, ' ');
+    document.getElementById('statusMsg').textContent = s.status_message || 'Zero-disk streaming cloud drive migration';
 
     const busy = !!d.busy;
     const paused = !!d.paused;
     document.getElementById('scanBtn').disabled = busy;
-    document.getElementById('startBtn').style.display = (!busy) ? 'inline-block' : 'none';
-    document.getElementById('pauseBtn').style.display = (busy && !paused && d.mode === 'run') ? 'inline-block' : 'none';
-    document.getElementById('resumeBtn').style.display = (busy && paused) ? 'inline-block' : 'none';
-    document.getElementById('stopBtn').style.display = busy ? 'inline-block' : 'none';
+    document.getElementById('startBtn').style.display = (!busy) ? 'inline-flex' : 'none';
+    document.getElementById('pauseBtn').style.display = (busy && !paused && d.mode === 'run') ? 'inline-flex' : 'none';
+    document.getElementById('resumeBtn').style.display = (busy && paused) ? 'inline-flex' : 'none';
+    document.getElementById('stopBtn').style.display = busy ? 'inline-flex' : 'none';
 
     const pct = Math.min(100, s.percent_bytes || 0);
     document.getElementById('pctLabel').textContent = pct.toFixed(2) + '%';
-    document.getElementById('overallBar').style.width = pct + '%';
-    document.getElementById('bytesLabel').textContent = fmtBytes(s.transferred_bytes) + ' / ' + fmtBytes(s.total_bytes);
+    const bar = document.getElementById('overallBar');
+    bar.style.width = pct + '%';
+    bar.classList.toggle('active-shimmer', busy && !paused);
+    document.getElementById('bytesLabel').textContent = fmtBytes(s.transferred_bytes) + ' / ' + fmtBytes(s.total_bytes) + ' transferred';
     document.getElementById('etaLabel').textContent = 'ETA: ' + fmtDuration(s.eta_seconds);
 
     document.getElementById('speedVal').textContent = fmtBytes(s.speed_bps) + '/s';
-    document.getElementById('completedVal').textContent = s.counts.completed + ' / ' + s.total_files;
-    document.getElementById('pendingSub').textContent = s.counts.pending + ' pending, ' + s.counts.in_progress + ' active';
+    document.getElementById('completedVal').textContent = s.counts.completed.toLocaleString() + ' / ' + s.total_files.toLocaleString();
+    document.getElementById('pendingSub').textContent = s.counts.pending.toLocaleString() + ' pending · ' + s.counts.in_progress + ' streaming';
     document.getElementById('quotaVal').textContent = fmtBytes(s.bytes_last_24h);
     document.getElementById('quotaSub').textContent = d.daily_limit_gb > 0 ? ('Safety cap: ' + d.daily_limit_gb + ' GB / 24h') : 'No 24h cap';
     document.getElementById('failedVal').textContent = s.counts.failed + ' / ' + s.counts.skipped;
+    document.getElementById('retryInlineBtn').style.display = s.counts.failed > 0 ? 'inline-flex' : 'none';
 
     const activeEl = document.getElementById('activeList');
     if (!d.active.length) {
-      activeEl.innerHTML = '<div class="muted">No files currently streaming.</div>';
+      activeEl.innerHTML = `<div class="empty-state">
+        <div><strong>No files currently streaming</strong></div>
+        <div class="hint" style="margin-top:4px;">When active, each parallel RAM chunk stream appears here with live per-file progress.</div>
+      </div>`;
     } else {
       activeEl.innerHTML = d.active.map(f => {
         const fp = f.size > 0 ? Math.min(100, (f.bytes_uploaded / f.size) * 100) : 100;
-        return `<div style="margin-bottom:12px;">
+        return `<div style="margin-bottom:14px;">
           <div class="row-between" style="margin-bottom:2px;">
             <span class="mono">${esc(f.path)}</span>
             <span class="mono muted">${fmtBytes(f.bytes_uploaded)} / ${fmtBytes(f.size)} (${fp.toFixed(1)}%)</span>
           </div>
-          <div class="bar-bg bar-sm"><div class="bar-fill" style="width:${fp}%"></div></div>
+          <div class="bar-bg bar-sm"><div class="bar-fill active-shimmer" style="width:${fp}%"></div></div>
         </div>`;
       }).join('');
     }
@@ -803,16 +1219,18 @@ async function refreshStatus() {
       failedCard.style.display = 'none';
     }
 
-    document.getElementById('eventsBox').innerHTML = d.events.map(e => {
-      const t = new Date(e.ts * 1000).toLocaleTimeString();
-      return `<div class="log-line"><span class="muted">${t}</span> <span class="lvl-${esc(e.level)}">[${esc(e.level)}]</span> ${esc(e.message)}</div>`;
-    }).join('');
+    if (d.events && d.events.length) {
+      document.getElementById('eventsBox').innerHTML = d.events.map(e => {
+        const t = new Date(e.ts * 1000).toLocaleTimeString();
+        return `<div class="log-line"><span class="muted">${t}</span> <span class="lvl-${esc(e.level)}">[${esc(e.level)}]</span> ${esc(e.message)}</div>`;
+      }).join('');
+    }
 
     if (d.autostart) {
       const as = d.autostart;
       const sb = document.getElementById('svcBadge');
-      sb.textContent = as.installed ? as.state : 'Not Installed';
       sb.className = 'badge ' + (as.installed ? 'ok' : 'warn');
+      document.getElementById('svcText').textContent = as.installed ? as.state : 'Not Installed';
       document.getElementById('svcMsg').textContent = as.message || '';
       document.getElementById('svcInstallBtn').disabled = !as.supported;
       document.getElementById('svcStartBtn').disabled = !as.installed;
@@ -820,6 +1238,16 @@ async function refreshStatus() {
       document.getElementById('svcUninstallBtn').disabled = !as.installed;
     }
 
+    if (d.rclone) {
+      const rc = d.rclone;
+      const rb = document.getElementById('rcBadge');
+      rb.className = 'badge ' + (rc.installed ? 'ok' : 'warn');
+      document.getElementById('rcText').textContent = rc.installed ? 'Installed' : 'Not Installed';
+      document.getElementById('rcMsg').textContent = rc.message || '';
+      document.getElementById('rcInstallBtn').textContent = rc.installed ? 'Reinstall / Update Engine' : 'Download & Install Engine';
+    }
+
+    renderOnboarding(d);
     updateOAuthBoxes();
   } catch (e) {
     document.getElementById('statusMsg').textContent = 'Reconnecting to local CloudBridge service...';
@@ -1010,6 +1438,10 @@ def create_dashboard_app(state: StateStore, config: Config, engine: Optional[Tra
                 "events": state.get_recent_events(limit=60),
                 "paused": engine.is_paused if engine else False,
                 "daily_limit_gb": config.daily_upload_limit_gb,
+                "readiness": {
+                    "source": {"ready": True, "reason": "Ready"},
+                    "destination": {"ready": True, "reason": "Ready"},
+                },
             }
         )
 

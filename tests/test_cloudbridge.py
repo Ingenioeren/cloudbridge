@@ -801,10 +801,16 @@ class UniversalCloudBridgeTests(unittest.TestCase):
         app = create_service_app(controller)
         tc = app.test_client()
 
-        # 1. Control center HTML loads
+        # 1. Control center HTML loads with guided onboarding
         home = tc.get("/")
         self.assertEqual(home.status_code, 200)
         self.assertIn(b"Setup &amp; Accounts", home.data)
+        self.assertIn(b"Getting Started", home.data)
+
+        # Initial readiness reports missing credentials clearly for new users
+        init_st = tc.get("/api/status").get_json()
+        self.assertFalse(init_st["readiness"]["source"]["ready"])
+        self.assertFalse(init_st["readiness"]["destination"]["ready"])
 
         # 2. Import Google credentials.json via API and ensure secret is masked on GET
         fake_google_json = json.dumps(
