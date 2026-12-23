@@ -15,7 +15,7 @@ from .autostart import AutoStartManager
 from .config import Config, EndpointConfig, SUPPORTED_PROVIDERS
 from .engine import TransferEngine
 from .providers import OAUTH_PROVIDERS, RCLONE_POWERED_PROVIDERS, create_provider, list_providers
-from .rclone_runtime import RcloneRuntime
+from .rclone_runtime import EASY_OAUTH_BACKENDS, RcloneRuntime
 from .state import StateStore
 
 logger = logging.getLogger("cloudbridge")
@@ -127,7 +127,9 @@ class ServiceController:
                 safe_providers[pkey] = masked
 
             mgr = OAuthManager(cfg)
-            auth_connected = {p: mgr.is_authenticated(p) for p in OAUTH_PROVIDERS}
+            auth_connected = {
+                p: (mgr.is_authenticated(p) or self.rclone_runtime.has_managed_remote(p)) for p in OAUTH_PROVIDERS
+            }
 
             return {
                 "config_path": str(self.config_path),
@@ -179,36 +181,17 @@ class ServiceController:
     def _provider_readiness(self, pkey: str, mgr: OAuthManager) -> Dict[str, Any]:
         """Return clear human-readable readiness status for guided onboarding."""
         p = self.config.provider_config(pkey)
-        if pkey == "onedrive":
-            if not p.get("client_id"):
-                return {"ready": False, "reason": "Add your OneDrive Application (client) ID"}
-            if not mgr.is_authenticated("onedrive"):
-                return {"ready": False, "reason": "Click Connect Microsoft OneDrive"}
-            return {"ready": True, "reason": "Connected & ready"}
-        if pkey == "gdrive":
-            if not p.get("client_id") or not p.get("client_secret"):
-                return {"ready": False, "reason": "Upload Google credentials.json"}
-            if not mgr.is_authenticated("gdrive"):
-                return {"ready": False, "reason": "Click Connect Google Drive"}
-            return {"ready": True, "reason": "Connected & ready"}
-        if pkey == "dropbox":
-            if not p.get("app_key"):
-                return {"ready": False, "reason": "Add your Dropbox App Key"}
-            if not mgr.is_authenticated("dropbox"):
-                return {"ready": False, "reason": "Click Connect Dropbox"}
-            return {"ready": True, "reason": "Connected & ready"}
-        if pkey == "box":
-            if not p.get("client_id") or not p.get("client_secret"):
-                return {"ready": False, "reason": "Add Box Client ID & Secret"}
-            if not mgr.is_authenticated("box"):
-                return {"ready": False, "reason": "Click Connect Box"}
-            return {"ready": True, "reason": "Connected & ready"}
-        if pkey == "pcloud":
-            if not p.get("client_id") or not p.get("client_secret"):
-                return {"ready": False, "reason": "Add pCloud Client ID & Secret"}
-            if not mgr.is_authenticated("pcloud"):
-                return {"ready": False, "reason": "Click Connect pCloud"}
-            return {"ready": True, "reason": "Connected & ready"}
+        if pkey in EASY_OAUTH_BACKENDS:
+            if mgr.is_authenticated(pkey) or self.rclone_runtime.has_managed_remote(pkey):
+                return {"ready": True, "reason": "Connected & ready"}
+            nice = {
+                "onedrive": "Microsoft OneDrive",
+                "gdrive": "Google Drive",
+                "dropbox": "Dropbox",
+                "box": "Box",
+                "pcloud": "pCloud",
+            }.get(pkey, pkey)
+            return {"ready": False, "reason": f"Click 1-Click Sign In to {nice}"}
         if pkey in RCLONE_POWERED_PROVIDERS:
             rc = self.get_rclone_status()
             if not rc.get("installed"):
@@ -334,19 +317,36 @@ class ServiceController:
 
     # --- Interactive OAuth Flows (triggered from Web UI) ---
 
-    def start_oauth(self, provider: str, *, read_write: Optional[bool] = None) -> Dict[str, Any]:
+    def _has_custom_oauth_creds(self, prov: str) -> bool:
+        p = self.config.provider_config(prov)
+        if prov == "onedrive":
+            return bool(p.get("client_id"))
+        if prov == "dropbox":
+            return bool(p.get("app_key"))
+        if prov in ("gdrive", "box", "pcloud"):
+            return bool(p.get("client_id") and p.get("client_secret"))
+        return False
+
+    def start_oauth(self, provider: str, *, read_write: Optional[bool] = None, mode: str = "auto") -> Dict[str, Any]:
         prov = provider.lower().strip()
         if prov not in OAUTH_PROVIDERS:
             raise ValueError(f"Provider '{prov}' does not use OAuth login.")
 
+        use_easy = mode == "easy" or (mode == "auto" and prov in EASY_OAUTH_BACKENDS and not self._has_custom_oauth_creds(prov))
+
         with self._lock:
             session_state: Dict[str, Any] = {
                 "provider": prov,
+                "mode": "easy" if use_easy else "custom",
                 "status": "starting",
                 "user_code": None,
                 "verification_uri": None,
                 "auth_url": None,
-                "message": f"Starting {prov} authentication...",
+                "message": (
+                    f"Preparing 1-Click {prov} login (downloading engine if needed, then opening browser)..."
+                    if use_easy
+                    else f"Starting {prov} authentication..."
+                ),
                 "error": None,
                 "account": None,
                 "updated_at": time.time(),
@@ -359,7 +359,29 @@ class ServiceController:
             mgr = OAuthManager(self.config)
             p = None
             try:
-                if prov == "onedrive":
+                if use_easy:
+                    # Clear any stale native token so create_provider routes to the fresh 1-click managed remote
+                    mgr.tokens.clear(prov)
+
+                    def on_easy_url(url: str) -> None:
+                        with self._lock:
+                            session_state.update(
+                                status="awaiting_user",
+                                auth_url=url,
+                                message=f"Sign-in opened in your browser! Log in with your personal {prov} account and click Accept.",
+                                updated_at=time.time(),
+                            )
+                        ready_event.set()
+
+                    extra = {"region": str(self.config.provider_config("pcloud").get("region", "us"))} if prov == "pcloud" else None
+                    await asyncio.to_thread(
+                        self.rclone_runtime.authorize_easy_oauth,
+                        prov,
+                        on_auth_url=on_easy_url,
+                        extra_opts=extra,
+                    )
+                    self._rclone_status_cache = None
+                elif prov == "onedrive":
                     def on_prompt(code: str, uri: str, msg: str) -> None:
                         with self._lock:
                             session_state.update(
@@ -415,7 +437,6 @@ class ServiceController:
                 await mgr.close()
 
         asyncio.run_coroutine_threadsafe(_flow(), self._loop)
-        # Wait up to 8s for device code or OAuth URL to be generated so HTTP response has it immediately!
         ready_event.wait(timeout=8.0)
         with self._lock:
             return dict(session_state)
@@ -425,7 +446,7 @@ class ServiceController:
         mgr = OAuthManager(self.config)
         with self._lock:
             sess = dict(self._auth_sessions.get(prov) or {})
-        connected = mgr.is_authenticated(prov)
+        connected = mgr.is_authenticated(prov) or self.rclone_runtime.has_managed_remote(prov)
         if not sess:
             return {
                 "provider": prov,
@@ -439,10 +460,11 @@ class ServiceController:
         prov = provider.lower().strip()
         mgr = OAuthManager(self.config)
         mgr.tokens.clear(prov)
+        self.rclone_runtime.remove_managed_remote(prov)
         with self._lock:
             self._auth_sessions.pop(prov, None)
             self._connection_status.pop(prov, None)
-        self.state.add_event("INFO", f"Disconnected {prov} OAuth token.")
+        self.state.add_event("INFO", f"Disconnected {prov} account.")
         return {"ok": True, "provider": prov, "connected": False}
 
     # --- Connection Verification ---
@@ -626,7 +648,9 @@ class ServiceController:
             "mode": mode,
             "paused": paused,
             "daily_limit_gb": cfg.daily_upload_limit_gb,
-            "auth_connected": {p: mgr.is_authenticated(p) for p in OAUTH_PROVIDERS},
+            "auth_connected": {
+                p: (mgr.is_authenticated(p) or self.rclone_runtime.has_managed_remote(p)) for p in OAUTH_PROVIDERS
+            },
             "auth_sessions": auth_sessions,
             "connections": conn_cache,
             "readiness": {

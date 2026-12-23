@@ -441,3 +441,26 @@ class ICloudDriveProvider(RcloneBridgeProvider):
 
     def _account_label(self, target: str) -> str:
         return str(self.cfg.get("apple_id", target))
+
+
+class ManagedOAuthBridgeProvider(RcloneBridgeProvider):
+    """Uses an already-authorized 1-click OAuth remote ([cb_<provider>]) stored in data/rclone.conf."""
+
+    def __init__(
+        self,
+        *,
+        provider_key: str,
+        display_name: str,
+        state: StateStore,
+        data_dir: str | Path,
+        http_client: Optional[httpx.AsyncClient] = None,
+    ) -> None:
+        super().__init__({}, state=state, data_dir=data_dir, http_client=http_client)
+        self.provider_type = provider_key
+        self.display_name = display_name
+
+    def _build_remote_spec(self) -> tuple[str, Optional[Path], Optional[Dict[str, str]]]:
+        return f"cb_{self.provider_type}:", self.runtime.config_file, None
+
+    def _account_label(self, target: str) -> str:
+        return f"{self.display_name} (1-Click OAuth)"

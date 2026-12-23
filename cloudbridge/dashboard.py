@@ -815,27 +815,33 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
   let fieldsHtml = '';
   if (pkey === 'onedrive') {
     fieldsHtml = `
-      <label>Application (client) ID</label>
-      <input type="text" data-prov="onedrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-      <label>Tenant</label>
-      <input type="text" data-prov="onedrive" data-field="tenant" value="${esc(p.tenant || 'common')}" placeholder="common" />`;
+      <details class="help-box"><summary>Advanced (optional): Use your own Azure Client ID instead of 1-Click Personal Login</summary>
+        <label>Application (client) ID</label>
+        <input type="text" data-prov="onedrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave blank for 1-Click Personal OneDrive login" />
+        <label>Tenant</label>
+        <input type="text" data-prov="onedrive" data-field="tenant" value="${esc(p.tenant || 'common')}" placeholder="common" />
+      </details>`;
   } else if (pkey === 'gdrive') {
     fieldsHtml = `
-      <label>Google OAuth credentials.json (recommended)</label>
-      <div class="upload-drop">
-        <span class="hint" style="margin:0;">Select downloaded <code>credentials.json</code></span>
-        <input type="file" id="gdriveCredFile" accept=".json" onchange="uploadGoogleJson(this)" />
-      </div>
-      <label>Client ID</label>
-      <input type="text" data-prov="gdrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
-      <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved — leave blank to keep)</span>' : ''}</label>
-      <input type="password" data-prov="gdrive" data-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'GOCSPX-...'}" />`;
+      <details class="help-box"><summary>Advanced (optional): Use your own Google credentials.json instead of 1-Click Personal Login</summary>
+        <label>Google OAuth credentials.json</label>
+        <div class="upload-drop">
+          <span class="hint" style="margin:0;">Select downloaded <code>credentials.json</code></span>
+          <input type="file" id="gdriveCredFile" accept=".json" onchange="uploadGoogleJson(this)" />
+        </div>
+        <label>Client ID</label>
+        <input type="text" data-prov="gdrive" data-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave blank for 1-Click Personal Login" />
+        <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved — leave blank to keep)</span>' : ''}</label>
+        <input type="password" data-prov="gdrive" data-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'Optional'}" />
+      </details>`;
   } else if (pkey === 'dropbox') {
     fieldsHtml = `
-      <label>App Key</label>
-      <input type="text" data-prov="dropbox" data-field="app_key" value="${esc(p.app_key || '')}" placeholder="Dropbox App key" />
-      <label>App Secret (optional with PKCE) ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
-      <input type="password" data-prov="dropbox" data-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />`;
+      <details class="help-box"><summary>Advanced (optional): Use your own Dropbox App Key instead of 1-Click Login</summary>
+        <label>App Key</label>
+        <input type="text" data-prov="dropbox" data-field="app_key" value="${esc(p.app_key || '')}" placeholder="Leave blank for 1-Click Personal Login" />
+        <label>App Secret ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
+        <input type="password" data-prov="dropbox" data-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />
+      </details>`;
   } else if (pkey === 'protondrive') {
     fieldsHtml = `
       <label>Proton Email / Username</label>
@@ -937,13 +943,14 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
   let oauthHtml = '';
   if (isOauth) {
     oauthHtml = `
-      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+      <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
         <div class="row-between" style="margin-bottom:6px;">
-          <strong>Account Sign-In</strong>
+          <strong>1-Click Personal Account Sign-In</strong>
           <span class="badge ${connected ? 'ok' : 'warn'}" id="authBadge-${pkey}"><span class="dot"></span>${connected ? 'Connected' : 'Not Connected'}</span>
         </div>
+        <div class="hint" style="margin:0 0 8px;">Works directly with personal accounts — no Azure, Business, or developer portal required.</div>
         <div class="actions">
-          <button class="primary sm" onclick="connectOAuth('${pkey}')">${connected ? 'Reconnect Account' : 'Connect ' + esc(meta.name)}</button>
+          <button class="success sm" onclick="connectOAuth('${pkey}')">${connected ? 'Reconnect Account' : '1-Click Sign In to ' + esc(meta.name)}</button>
           ${connected ? `<button class="danger sm" onclick="disconnectOAuth('${pkey}')">Disconnect</button>` : ''}
         </div>
         <div id="oauthBox-${pkey}"></div>
@@ -956,9 +963,9 @@ function renderProviderCard(roleLabel, roleKey, pkey) {
     </div>
     ${readinessHtml}
     ${rcloneBanner}
-    ${fieldsHtml}
-    ${PROVIDER_HELP[pkey] || ''}
     ${oauthHtml}
+    ${fieldsHtml}
+    ${isOauth ? '' : (PROVIDER_HELP[pkey] || '')}
   </div>`;
 }
 
@@ -1059,13 +1066,18 @@ async function uploadGoogleJson(inputEl) {
 async function connectOAuth(provider) {
   const ok = await saveSetup(true);
   if (!ok) return;
-  const r = await fetch('/api/auth/' + provider + '/start', { method: 'POST' });
+  toast('Opening ' + provider + ' sign-in in your browser (installing sign-in engine on first run if needed)...');
+  const r = await fetch('/api/auth/' + provider + '/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'auto' }),
+  });
   const d = await r.json();
   if (!r.ok || d.error) {
     toast(d.error || 'Could not start OAuth login', true);
     return;
   }
-  if (d.auth_url) window.open(d.auth_url, '_blank');
+  if (d.auth_url && d.mode !== 'easy') window.open(d.auth_url, '_blank');
   await refreshStatus();
 }
 
@@ -1358,23 +1370,18 @@ function getProviderWizardSteps(pkey, roleKey) {
   const isDest = roleKey === 'destination';
   const map = {
     onedrive: [
-      `Open the Microsoft Azure App Registrations page and click <strong>New registration</strong>.<br/><a class="deep-link" href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank">Open Azure App Registrations ↗</a>`,
-      `Set <strong>Name</strong> to ${copyChip('CloudBridge')}, choose <strong>Accounts in any organizational directory and personal Microsoft accounts</strong>, leave Redirect URI blank, and click <strong>Register</strong>.`,
-      `In the left menu click <strong>Authentication</strong> → scroll to <strong>Advanced settings</strong> → switch <strong>Allow public client flows</strong> to <strong>Yes</strong> → click <strong>Save</strong>.`,
-      `Open <strong>Overview</strong>, copy your <strong>Application (client) ID</strong>, paste it below, and click <strong>Connect Microsoft OneDrive</strong>. ${isDest ? '(Requests Read/Write because OneDrive is your destination.)' : '(Read-only — CloudBridge will never alter your OneDrive files.)'}`
+      `<strong>No Azure or Business account required!</strong> Works directly with any personal Outlook / Hotmail / Live / Microsoft account (and Work/School accounts too).`,
+      `Click <strong>1-Click Sign In to Microsoft OneDrive</strong> below. Your browser will open Microsoft's official sign-in page — log in with your personal OneDrive account and click <strong>Accept</strong>.`,
+      `CloudBridge saves your encrypted token locally and automatically detects your personal OneDrive library. ${isDest ? '' : 'Your source files are never deleted or modified.'}`
     ],
     gdrive: [
-      `Create a free Google Cloud project (name it ${copyChip('CloudBridge')}).<br/><a class="deep-link" href="https://console.cloud.google.com/projectcreate" target="_blank">Create Google Cloud Project ↗</a>`,
-      `With that project selected at the top, enable the <strong>Google Drive API</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Enable Google Drive API ↗</a>`,
-      `Open <strong>OAuth consent screen / Audience</strong>, choose <strong>External</strong> (Testing mode is free — no verification required), and add <strong>your own Gmail address under Test users</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">Open OAuth Consent Screen ↗</a>`,
-      `Open <strong>Credentials</strong> → click <strong>+ Create Credentials → OAuth client ID</strong> → Application type: <strong>Desktop app</strong> → click <strong>Download JSON</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials" target="_blank">Open Credentials Page ↗</a>`,
-      `Upload your downloaded <code>credentials.json</code> file below, then click <strong>Connect Google Drive</strong>!`
+      `<strong>No Google Cloud Console or developer setup needed!</strong> Works directly with any personal Gmail / Google Drive account.`,
+      `Click <strong>1-Click Sign In to Google Drive</strong> below. Your browser will open Google's sign-in page — pick your Google account and click <strong>Allow</strong>.`,
+      `CloudBridge connects directly and activates the 700 GB / 24h safety guard (below Google Drive's 750 GB daily cap).`
     ],
     dropbox: [
-      `Create a free Dropbox App: choose <strong>Scoped access</strong> → <strong>Full Dropbox</strong> → name it ${copyChip('CloudBridge')}.<br/><a class="deep-link" href="https://www.dropbox.com/developers/apps/create" target="_blank">Open Dropbox App Console ↗</a>`,
-      `Open the <strong>Permissions</strong> tab → check <code>account_info.read</code>, <code>files.metadata.read</code>, <code>files.content.read</code>${isDest ? ', <code>files.metadata.write</code>, <code>files.content.write</code>' : ''} → click <strong>Submit</strong>.`,
-      `Open the <strong>Settings</strong> tab → under <strong>OAuth 2 → Redirect URIs</strong>, add ${copyChip('http://127.0.0.1:53682/callback')}.`,
-      `Copy your <strong>App key</strong>, paste it below, and click <strong>Connect Dropbox</strong>!`
+      `<strong>No Dropbox Developer App required!</strong> Works with any personal or business Dropbox account.`,
+      `Click <strong>1-Click Sign In to Dropbox</strong> below — log in in your browser and click <strong>Allow</strong>.`
     ],
     protondrive: [
       `If prompted below, click <strong>Download &amp; Install Engine</strong> once — this installs the open-source rclone OpenPGP/SRP engine locally so Proton Drive stays end-to-end encrypted with zero temp disk.`,
@@ -1387,13 +1394,11 @@ function getProviderWizardSteps(pkey, roleKey) {
       `Paste that one-time token below and click <strong>Save &amp; Verify Connection</strong> — CloudBridge automatically trades it for a long-lived refresh token.`
     ],
     pcloud: [
-      `Create an app in the pCloud Developer Console and set Redirect URI to ${copyChip('http://127.0.0.1:53682/callback')}.<br/><a class="deep-link" href="https://docs.pcloud.com/my_apps/" target="_blank">Open pCloud Developer Console ↗</a>`,
-      `Choose your pCloud data center region (<strong>United States</strong> or <strong>Europe</strong>), paste your <strong>Client ID</strong> &amp; <strong>Client Secret</strong> below, and click <strong>Connect pCloud</strong>.`
+      `<strong>No developer app required!</strong> Select your pCloud data center region (<strong>United States</strong> or <strong>Europe</strong>) below.`,
+      `Click <strong>1-Click Sign In to pCloud</strong> — log in with your personal pCloud account in the browser and click <strong>Allow</strong>.`
     ],
     box: [
-      `In Box Developer Console, create a <strong>Custom App → User Authentication (OAuth 2.0)</strong>.<br/><a class="deep-link" href="https://app.box.com/developers/console" target="_blank">Open Box Developer Console ↗</a>`,
-      `In <strong>Configuration</strong>, set Redirect URI to ${copyChip('http://127.0.0.1:53682/callback')} and enable <strong>Read and write all files and folders</strong>.`,
-      `Copy <strong>Client ID</strong> and <strong>Client Secret</strong> below, then click <strong>Connect Box</strong>.`
+      `<strong>No Box Developer App required!</strong> Click <strong>1-Click Sign In to Box</strong> below, log in with your Box account, and click <strong>Grant access</strong>.`
     ],
     mega: [
       `If prompted below, click <strong>Download &amp; Install Engine</strong> once.`,
@@ -1472,31 +1477,35 @@ function renderWizardProviderFields(pkey) {
   const p = CONFIG.providers[pkey] || {};
   if (pkey === 'onedrive') {
     return `
-      <label>Microsoft Application (client) ID</label>
-      <input type="text" data-wiz-prov="onedrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-      <label>Account Type / Tenant (keep "common" for Personal + Work/School)</label>
-      <input type="text" data-wiz-prov="onedrive" data-wiz-field="tenant" value="${esc(p.tenant || 'common')}" />`;
+      <details class="help-box" style="margin-top:0;"><summary>Advanced (optional): Use your own Azure Client ID instead of 1-Click Login</summary>
+        <label>Microsoft Application (client) ID</label>
+        <input type="text" data-wiz-prov="onedrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave empty for 1-Click Personal Sign-In" />
+        <label>Account Type / Tenant</label>
+        <input type="text" data-wiz-prov="onedrive" data-wiz-field="tenant" value="${esc(p.tenant || 'common')}" />
+      </details>`;
   }
   if (pkey === 'gdrive') {
     return `
-      <label>Upload Google OAuth credentials.json</label>
-      <div class="upload-drop">
-        <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Choose the downloaded <code>credentials.json</code> file'}</span>
-        <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
-      </div>
-      <details class="help-box" style="margin-top:8px;"><summary>Or enter Client ID &amp; Secret manually</summary>
+      <details class="help-box" style="margin-top:0;"><summary>Advanced (optional): Use your own Google Cloud credentials.json instead of 1-Click Login</summary>
+        <label>Upload Google OAuth credentials.json</label>
+        <div class="upload-drop">
+          <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Choose downloaded <code>credentials.json</code>'}</span>
+          <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
+        </div>
         <label>Client ID</label>
-        <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
+        <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave empty for 1-Click Personal Sign-In" />
         <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
-        <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'GOCSPX-...'}" />
+        <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'Optional'}" />
       </details>`;
   }
   if (pkey === 'dropbox') {
     return `
-      <label>Dropbox App Key</label>
-      <input type="text" data-wiz-prov="dropbox" data-wiz-field="app_key" value="${esc(p.app_key || '')}" placeholder="Paste Dropbox App key" />
-      <label>Dropbox App Secret (optional with PKCE) ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
-      <input type="password" data-wiz-prov="dropbox" data-wiz-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />`;
+      <details class="help-box" style="margin-top:0;"><summary>Advanced (optional): Use your own Dropbox App Key instead of 1-Click Login</summary>
+        <label>Dropbox App Key</label>
+        <input type="text" data-wiz-prov="dropbox" data-wiz-field="app_key" value="${esc(p.app_key || '')}" placeholder="Leave empty for 1-Click Personal Sign-In" />
+        <label>Dropbox App Secret ${p.has_app_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
+        <input type="password" data-wiz-prov="dropbox" data-wiz-field="app_secret" value="" placeholder="${p.has_app_secret ? '•••••••• (saved)' : 'Optional'}" />
+      </details>`;
   }
   if (pkey === 'protondrive') {
     return `
@@ -1525,17 +1534,21 @@ function renderWizardProviderFields(pkey) {
         <option value="us" ${(p.region || 'us') === 'us' ? 'selected' : ''}>United States (api.pcloud.com)</option>
         <option value="eu" ${(p.region || '') === 'eu' ? 'selected' : ''}>Europe (eapi.pcloud.com)</option>
       </select>
-      <div class="grid-2">
-        <div><label>Client ID</label><input type="text" data-wiz-prov="pcloud" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
-        <div><label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="pcloud" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
-      </div>`;
+      <details class="help-box" style="margin-top:10px;"><summary>Advanced (optional): Use custom pCloud Client ID &amp; Secret</summary>
+        <div class="grid-2">
+          <div><label>Client ID</label><input type="text" data-wiz-prov="pcloud" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
+          <div><label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="pcloud" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
+        </div>
+      </details>`;
   }
   if (pkey === 'box') {
     return `
-      <div class="grid-2">
-        <div><label>Box Client ID</label><input type="text" data-wiz-prov="box" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
-        <div><label>Box Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="box" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
-      </div>`;
+      <details class="help-box" style="margin-top:0;"><summary>Advanced (optional): Use custom Box Client ID &amp; Secret</summary>
+        <div class="grid-2">
+          <div><label>Box Client ID</label><input type="text" data-wiz-prov="box" data-wiz-field="client_id" value="${esc(p.client_id || '')}" /></div>
+          <div><label>Box Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label><input type="password" data-wiz-prov="box" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '••••••••' : ''}" /></div>
+        </div>
+      </details>`;
   }
   if (pkey === 'mega') {
     return `
@@ -1659,7 +1672,7 @@ function renderWizard() {
         ${renderWizardProviderFields(pkey)}
         <div class="actions" style="margin-top:14px;">
           ${isOauth
-            ? `<button class="primary" onclick="wizConnectOAuth('${roleKey}', '${pkey}')">${connected ? 'Reconnect ' + esc(meta.name) : 'Save & Connect ' + esc(meta.name)}</button>`
+            ? `<button class="success" onclick="wizConnectOAuth('${roleKey}', '${pkey}')">${connected ? 'Reconnect ' + esc(meta.name) : '1-Click Sign In to ' + esc(meta.name)}</button>`
             : `<button class="primary" onclick="wizSaveAndVerify('${roleKey}')">Save &amp; Verify ${esc(meta.name)}</button>`}
           <button onclick="wizSaveAndVerify('${roleKey}')">Test ${roleTitle} Connection</button>
         </div>
@@ -1731,7 +1744,9 @@ function refreshWizardLive() {
   if (oauthEl) {
     const sess = LAST_STATUS.auth_sessions?.[pkey];
     const isConn = !!LAST_STATUS.auth_connected?.[pkey];
-    if (sess && sess.status === 'awaiting_user' && sess.user_code) {
+    if (sess && sess.status === 'starting') {
+      oauthEl.innerHTML = `<div class="auth-box"><div><strong>${esc(sess.message || 'Preparing sign-in...')}</strong></div><div class="hint">Your browser will open automatically in a moment.</div></div>`;
+    } else if (sess && sess.status === 'awaiting_user' && sess.user_code) {
       oauthEl.innerHTML = `<div class="auth-box">
         <div><strong>Step A:</strong> Open <a href="${esc(sess.verification_uri)}" target="_blank" style="color:#93c5fd;font-weight:700;">${esc(sess.verification_uri)} ↗</a></div>
         <div style="margin-top:6px;"><strong>Step B:</strong> Paste this code:</div>
@@ -1846,13 +1861,21 @@ async function uploadGoogleJsonFromWizard(inputEl) {
 async function wizConnectOAuth(roleKey, pkey) {
   const ok = await saveWizardProvider(roleKey, false);
   if (!ok) return;
-  const r = await fetch('/api/auth/' + pkey + '/start', { method: 'POST' });
+  const liveEl = document.getElementById('wizOAuthLive');
+  if (liveEl) {
+    liveEl.innerHTML = `<div class="auth-box"><strong>Preparing 1-Click Sign-In...</strong><div class="hint">Opening ${esc(pkey)} sign-in in your browser (downloading sign-in engine automatically on first run if needed)...</div></div>`;
+  }
+  const r = await fetch('/api/auth/' + pkey + '/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'auto' }),
+  });
   const d = await r.json();
   if (!r.ok || d.error) {
     toast(d.error || 'Could not start sign-in', true);
     return;
   }
-  if (d.auth_url) window.open(d.auth_url, '_blank');
+  if (d.auth_url && d.mode !== 'easy') window.open(d.auth_url, '_blank');
   await refreshStatus();
 }
 
@@ -1925,7 +1948,9 @@ def create_service_app(controller: ServiceController) -> Flask:
     @app.post("/api/auth/<provider>/start")
     def api_auth_start(provider: str):
         try:
-            return jsonify(controller.start_oauth(provider))
+            payload = request.get_json(silent=True) or {}
+            mode = str(payload.get("mode", "auto"))
+            return jsonify(controller.start_oauth(provider, mode=mode))
         except Exception as exc:
             return jsonify({"error": str(exc)}), 400
 

@@ -19,10 +19,12 @@ from .pcloud import PCloudProvider
 from .rclone_bridge import (
     ICloudDriveProvider,
     JottacloudProvider,
+    ManagedOAuthBridgeProvider,
     MegaProvider,
     ProtonDriveProvider,
     RcloneBridgeProvider,
 )
+from ..rclone_runtime import EASY_OAUTH_BACKENDS, RcloneRuntime
 from .s3 import S3Provider
 from .webdav import WebDAVProvider
 
@@ -62,6 +64,18 @@ def create_provider(
     if key not in PROVIDER_CLASSES:
         supported = ", ".join(PROVIDER_CLASSES.keys())
         raise ValueError(f"Unknown provider '{provider_type}'. Supported providers: {supported}")
+
+    # If user signed in via 1-Click Easy OAuth (no custom Azure/Google developer app), route via managed rclone bridge!
+    if key in EASY_OAUTH_BACKENDS and not auth.is_authenticated(key):
+        rt = RcloneRuntime(config.data_dir)
+        if rt.has_managed_remote(key):
+            return ManagedOAuthBridgeProvider(
+                provider_key=key,
+                display_name=PROVIDER_CLASSES[key].display_name,
+                state=state,
+                data_dir=config.data_dir,
+                http_client=http_client,
+            )
 
     if key == "onedrive":
         return OneDriveProvider(auth=auth, state=state, http_client=http_client)
