@@ -1375,9 +1375,11 @@ function getProviderWizardSteps(pkey, roleKey) {
       `CloudBridge saves your encrypted token locally and automatically detects your personal OneDrive library. ${isDest ? '' : 'Your source files are never deleted or modified.'}`
     ],
     gdrive: [
-      `<strong>No Google Cloud Console or developer setup needed!</strong> Works directly with any personal Gmail / Google Drive account.`,
-      `Click <strong>1-Click Sign In to Google Drive</strong> below. Your browser will open Google's sign-in page — pick your Google account and click <strong>Allow</strong>.`,
-      `CloudBridge connects directly and activates the 700 GB / 24h safety guard (below Google Drive's 750 GB daily cap).`
+      `<strong>Works with any free personal Gmail</strong> (no Business account or credit card needed). Creating your own free Desktop App avoids Google's <code>403 rate_limit_exceeded</code> on shared apps and gives full speed for large 400 GB+ transfers:`,
+      `Create a free Google Cloud project named ${copyChip('CloudBridge')}.<br/><a class="deep-link" href="https://console.cloud.google.com/projectcreate" target="_blank">1. Create Free Google Project ↗</a>`,
+      `With that project selected at the top, enable the <strong>Google Drive API</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">2. Enable Google Drive API ↗</a>`,
+      `Open <strong>OAuth consent screen / Audience</strong> → choose <strong>External</strong> (Testing mode is free) → under <strong>Test users</strong> click <strong>+ Add users</strong> and add <strong>your own Gmail address</strong>.<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">3. Add Yourself as Test User ↗</a>`,
+      `Open <strong>Credentials</strong> → <strong>+ Create Credentials → OAuth client ID</strong> → <strong>Desktop app</strong> → <strong>Download JSON</strong> → upload it below and click <strong>Connect Google Drive</strong>!<br/><a class="deep-link" href="https://console.cloud.google.com/apis/credentials" target="_blank">4. Create Desktop App &amp; Download JSON ↗</a>`
     ],
     dropbox: [
       `<strong>No Dropbox Developer App required!</strong> Works with any personal or business Dropbox account.`,
@@ -1486,16 +1488,16 @@ function renderWizardProviderFields(pkey) {
   }
   if (pkey === 'gdrive') {
     return `
-      <details class="help-box" style="margin-top:0;"><summary>Advanced (optional): Use your own Google Cloud credentials.json instead of 1-Click Login</summary>
-        <label>Upload Google OAuth credentials.json</label>
-        <div class="upload-drop">
-          <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Choose downloaded <code>credentials.json</code>'}</span>
-          <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
-        </div>
+      <label>Upload your personal Google <code>credentials.json</code> (Recommended — avoids Google 403 rate limits)</label>
+      <div class="upload-drop">
+        <span class="hint" style="margin:0;">${p.client_id ? '<span class="ok-text">✓ credentials.json loaded (' + esc(p.client_id.slice(0,22)) + '...)</span>' : 'Select downloaded <code>credentials.json</code>'}</span>
+        <input type="file" accept=".json" onchange="uploadGoogleJsonFromWizard(this)" />
+      </div>
+      <details class="help-box" style="margin-top:8px;"><summary>Or paste Client ID &amp; Secret manually</summary>
         <label>Client ID</label>
-        <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="Leave empty for 1-Click Personal Sign-In" />
+        <input type="text" data-wiz-prov="gdrive" data-wiz-field="client_id" value="${esc(p.client_id || '')}" placeholder="...apps.googleusercontent.com" />
         <label>Client Secret ${p.has_client_secret ? '<span class="ok-text">(saved)</span>' : ''}</label>
-        <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'Optional'}" />
+        <input type="password" data-wiz-prov="gdrive" data-wiz-field="client_secret" value="" placeholder="${p.has_client_secret ? '•••••••• (saved)' : 'GOCSPX-...'}" />
       </details>`;
   }
   if (pkey === 'dropbox') {

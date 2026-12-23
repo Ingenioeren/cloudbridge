@@ -67,6 +67,20 @@ class RcloneRuntime:
         self.bin_dir = self.data_dir / "bin"
         self.config_file = self.data_dir / "rclone.conf"
         self._exe_name = "rclone.exe" if platform.system().lower() == "windows" else "rclone"
+        self._active_auth_proc: Optional[subprocess.Popen[str]] = None
+
+    def cancel_active_oauth(self) -> None:
+        proc = self._active_auth_proc
+        self._active_auth_proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
 
     def find_binary(self) -> Optional[Path]:
         managed = self.bin_dir / self._exe_name
@@ -217,6 +231,7 @@ class RcloneRuntime:
         if not binary:
             raise RuntimeError("Could not locate or install rclone engine for 1-click login.")
 
+        self.cancel_active_oauth()
         cmd = [str(binary), "authorize", backend]
         proc = subprocess.Popen(
             cmd,
@@ -227,6 +242,7 @@ class RcloneRuntime:
             errors="replace",
             **_hidden_subprocess_kwargs(),
         )
+        self._active_auth_proc = proc
 
         collected: list[str] = []
         url_emitted = False

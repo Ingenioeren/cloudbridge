@@ -333,6 +333,8 @@ class ServiceController:
             raise ValueError(f"Provider '{prov}' does not use OAuth login.")
 
         use_easy = mode == "easy" or (mode == "auto" and prov in EASY_OAUTH_BACKENDS and not self._has_custom_oauth_creds(prov))
+        # Kill any previous hanging rclone authorize process before starting a new login
+        self.rclone_runtime.cancel_active_oauth()
 
         with self._lock:
             session_state: Dict[str, Any] = {
