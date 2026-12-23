@@ -8,11 +8,25 @@ Everything — provider selection, API credentials, Google `credentials.json` up
 
 ## One-Step Launch
 
+### Option A: Standalone Windows Executable (`CloudBridge.exe`)
+Double-click **`dist/CloudBridge.exe`** (no Python required!).
+- Opens the Web Control Center automatically at **`http://127.0.0.1:8765`**
+- Runs quietly in your Windows System Tray (right-click the tray icon to reopen the dashboard or quit)
+- Double-clicking `CloudBridge.exe` while it's already running simply re-opens the dashboard
+- Stores `config.yaml` and `data/` right beside the executable (portable!)
+
+To rebuild `CloudBridge.exe` from source:
+```powershell
+pip install -r requirements.txt pystray pillow pyinstaller
+python scripts/build_exe.py
+```
+
+### Option B: Run from Python Source
 ```powershell
 pip install -r requirements.txt
 python -m cloudbridge
 ```
-*(Or simply double-click **`Start-CloudBridge.bat`** on Windows!)*
+*(Or double-click **`Start-CloudBridge.bat`** on Windows.)*
 
 Your browser opens automatically to **`http://127.0.0.1:8765`**, where you can:
 1. Open **Setup & Accounts** → pick any **Source** and **Destination** provider.

@@ -97,12 +97,17 @@ class AutoStartManager:
         if not self.supported:
             raise RuntimeError("Windows Scheduled Task installation is only supported on Windows.")
 
-        python_exe = sys.executable
-        # Prefer pythonw.exe if present so the background service runs with no console window
-        pythonw = Path(python_exe).with_name("pythonw.exe")
-        exe = str(pythonw if pythonw.exists() else python_exe)
+        if getattr(sys, "frozen", False):
+            # Running as standalone CloudBridge.exe
+            exe = str(Path(sys.executable).resolve())
+            args = f'-c "{self.config_path}" ui --no-browser'
+        else:
+            python_exe = sys.executable
+            # Prefer pythonw.exe if present so the background service runs with no console window
+            pythonw = Path(python_exe).with_name("pythonw.exe")
+            exe = str(pythonw if pythonw.exists() else python_exe)
+            args = f'-m cloudbridge -c "{self.config_path}" ui --no-browser'
 
-        args = f'-m cloudbridge -c "{self.config_path}" ui --no-browser'
         if auto_start_transfer:
             args += " --auto-start"
 

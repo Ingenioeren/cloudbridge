@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
+import socket
 import sys
 import threading
 import webbrowser
@@ -23,17 +25,58 @@ from .providers import OAUTH_PROVIDERS, create_provider, list_providers
 from .providers.base import ProviderError
 from .service_manager import ServiceController
 from .state import StateStore
+from .tray import TrayController
 
 
-def _setup_logging(verbose: bool) -> None:
+def _default_config_path() -> str:
+    """When running as standalone CloudBridge.exe, store config.yaml beside the exe (or in %LOCALAPPDATA% if read-only)."""
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        try:
+            probe = exe_dir / ".cloudbridge_write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return str(exe_dir / "config.yaml")
+        except OSError:
+            local_app = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CloudBridge"
+            local_app.mkdir(parents=True, exist_ok=True)
+            return str(local_app / "config.yaml")
+    return "config.yaml"
+
+
+def _is_port_open(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=0.6):
+            return True
+    except OSError:
+        return False
+
+
+def _setup_logging(verbose: bool, log_file: Optional[Path] = None) -> None:
     level = logging.DEBUG if verbose else logging.INFO
+    handlers: list[logging.Handler] = []
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler(sys.stderr))
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+    if not handlers:
+        handlers.append(logging.NullHandler())
     logging.basicConfig(
         level=level,
         format="%(asctime)s [%(levelname)s] %(message)s",
         datefmt="%H:%M:%S",
+        handlers=handlers,
+        force=True,
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+def _safe_echo(message: str, *, err: bool = False) -> None:
+    stream = sys.stderr if err else sys.stdout
+    if stream is not None:
+        click.echo(message, err=err)
 
 
 def _load_config(config_path: str) -> Config:
@@ -42,56 +85,88 @@ def _load_config(config_path: str) -> Config:
     return cfg
 
 
-def _launch_ui(config_path: str, host: Optional[str], port: Optional[int], no_browser: bool, auto_start: bool) -> None:
+def _launch_ui(
+    config_path: str,
+    host: Optional[str],
+    port: Optional[int],
+    no_browser: bool,
+    auto_start: bool,
+    no_tray: bool = False,
+) -> None:
     controller = ServiceController(config_path)
     if host:
         controller.config.dashboard_host = host
     if port:
         controller.config.dashboard_port = port
 
+    # Attach persistent file log (essential for windowed CloudBridge.exe)
+    log_path = Path(controller.config.data_dir) / "cloudbridge.log"
+    _setup_logging(logging.getLogger().level == logging.DEBUG, log_file=log_path)
+
+    bind_host = controller.config.dashboard_host
+    bind_port = controller.config.dashboard_port
+    url = f"http://{bind_host}:{bind_port}"
+
+    # Single-instance UX: if CloudBridge is already running on this port, open its dashboard and exit cleanly!
+    if _is_port_open(bind_host, bind_port):
+        _safe_echo(f"CloudBridge is already running at {url} — opening dashboard.")
+        if not no_browser:
+            webbrowser.open(url)
+        controller.shutdown()
+        return
+
     server = DashboardServer(controller=controller)
     url = server.start()
-    click.echo(f"CloudBridge Control Center running at: {url}")
-    click.echo("Configure providers, connect accounts, manage background startup, and monitor transfers in your browser.")
-    click.echo("Press Ctrl+C to stop cleanly.\n")
+    _safe_echo(f"CloudBridge Control Center running at: {url}")
+    _safe_echo("Configure providers, connect accounts, manage background startup, and monitor transfers in your browser.")
+    _safe_echo("Press Ctrl+C (or right-click the system tray icon -> Quit) to stop cleanly.\n")
 
     if auto_start:
         try:
             controller.start_transfer()
-            click.echo("Auto-started resumable migration in background.")
+            _safe_echo("Auto-started resumable migration in background.")
         except Exception as exc:
-            click.echo(f"Auto-start skipped: {exc}", err=True)
+            _safe_echo(f"Auto-start skipped: {exc}", err=True)
+
+    stop_event = threading.Event()
+    tray: Optional[TrayController] = None
+    if not no_tray and (getattr(sys, "frozen", False) or os.name == "nt"):
+        tray = TrayController(url=url, on_quit=stop_event.set)
+        tray.start()
 
     if not no_browser:
         webbrowser.open(url)
 
-    stop_event = threading.Event()
-
     def _handle_sig(_signum: int, _frame: object) -> None:
-        click.echo("\nShutting down CloudBridge cleanly (saving active chunk offsets)...")
+        _safe_echo("\nShutting down CloudBridge cleanly (saving active chunk offsets)...")
         stop_event.set()
 
-    signal.signal(signal.SIGINT, _handle_sig)
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, _handle_sig)
+    try:
+        signal.signal(signal.SIGINT, _handle_sig)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_sig)
+    except ValueError:
+        pass
 
     try:
         while not stop_event.is_set():
             stop_event.wait(timeout=0.5)
     finally:
+        if tray:
+            tray.stop()
         server.stop()
         controller.shutdown()
 
 
 @click.group(invoke_without_command=True)
 @click.version_option(__version__)
-@click.option("-c", "--config", "config_path", default="config.yaml", show_default=True, help="Path to config.yaml")
+@click.option("-c", "--config", "config_path", default=_default_config_path, help="Path to config.yaml")
 @click.option("-v", "--verbose", is_flag=True, help="Enable debug logging")
 @click.pass_context
 def cli(ctx: click.Context, config_path: str, verbose: bool) -> None:
     """CloudBridge — Universal, resumable, zero-disk-footprint cloud drive migration service.
 
-    Run with no subcommand (`python -m cloudbridge`) to launch the full Web Control Center.
+    Run with no subcommand (`python -m cloudbridge` or double-click `CloudBridge.exe`) to launch the full Web Control Center.
     """
     _setup_logging(verbose)
     ctx.ensure_object(dict)
@@ -105,10 +180,25 @@ def cli(ctx: click.Context, config_path: str, verbose: bool) -> None:
 @click.option("--port", type=int, default=None, help="Bind port (default from config: 8765)")
 @click.option("--no-browser", is_flag=True, help="Do not open the browser automatically")
 @click.option("--auto-start", is_flag=True, help="Automatically resume/start the migration on launch")
+@click.option("--no-tray", is_flag=True, help="Disable the system tray icon")
 @click.pass_context
-def ui(ctx: click.Context, host: Optional[str], port: Optional[int], no_browser: bool, auto_start: bool) -> None:
+def ui(
+    ctx: click.Context,
+    host: Optional[str],
+    port: Optional[int],
+    no_browser: bool,
+    auto_start: bool,
+    no_tray: bool,
+) -> None:
     """Launch the built-in Web Control Center (setup, OAuth, settings, service & live monitor)."""
-    _launch_ui(ctx.obj["config_path"], host=host, port=port, no_browser=no_browser, auto_start=auto_start)
+    _launch_ui(
+        ctx.obj["config_path"],
+        host=host,
+        port=port,
+        no_browser=no_browser,
+        auto_start=auto_start,
+        no_tray=no_tray,
+    )
 
 
 @cli.command()
